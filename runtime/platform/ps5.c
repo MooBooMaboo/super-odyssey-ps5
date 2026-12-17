@@ -369,4 +369,9 @@ void plat_proc_kill(PlatProc p) { (void)p; fprintf(stderr, "PS5: child processes
 bool plat_remove_tree(const char *dir) { (void)dir; return false; }
 const char *plat_symbol(uint64_t pc, uint64_t *offset) { (void)pc; (void)offset; return NULL; }
 void plat_print_backtrace(void) { ps5_logf("PS5: backtrace unavailable\n"); }
-void plat_fatal_notice(void) {}
+void plat_fatal_notice(void) {
+    // stderr reaches klog through the SDK's pipe thread (ps5_klog_capture_stderr): abort() would cut the report off
+    // shortcut: a fixed wait for that thread to drain, no handshake; lengthen if fatal reports still end early
+    fflush(stderr);
+    usleep(500 * 1000);
+}

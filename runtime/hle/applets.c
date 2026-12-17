@@ -96,6 +96,9 @@ static bool open_url_in_browser(const char *url) {
     wchar_t wurl[2048];
     if (!MultiByteToWideChar(CP_UTF8, 0, url, -1, wurl, 2048)) return false;
     return (INT_PTR)ShellExecuteW(NULL, L"open", wurl, NULL, NULL, SW_SHOWNORMAL) > 32;
+#elif defined(__PROSPERO__)
+    (void)url;
+    return false;  // (no browser to hand it to: the Action Guide notice says it didn't open)
 #else
     pid_t pid = fork();
     if (pid < 0) return false;

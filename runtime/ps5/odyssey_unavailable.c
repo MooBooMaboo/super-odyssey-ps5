@@ -28,6 +28,8 @@ void menu_request_quit(void) {
     ps5_exit_title();
 }
 void menu_test_open(void) {}
+void menu_notice_run(const char *title, const char *text) { LOG("[ps5] %s: %s\n", title, text); }
+void menu_notice_close(void) {}
 
 // ---- Discord, the updater, downloads, other controllers
 void discord_start(void) {}
@@ -41,3 +43,5 @@ bool download_https_file(const char *url, const char *path, uint64_t limit, Down
 }
 void xinput_fallback_start(void) {}
 void switch2_start(void) {}
+int switch2_owns(uint32_t sdl_id) { (void)sdl_id; return 0; }
+int switch2_rumble_hd(uint32_t sdl_id, const float v[2][4]) { (void)sdl_id, (void)v; return -1; }
