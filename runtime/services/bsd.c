@@ -209,9 +209,15 @@ static int bsd_errno(int e) {
     case ENOEXEC: return 8;
     case ESHUTDOWN: return 108;
     case ENOMSG: return 42;
+#ifdef ENODATA
     case ENODATA: return 61;
+#endif
+#ifdef ENOSR
     case ENOSR: return 63;
+#endif
+#ifdef ENOSTR
     case ENOSTR: return 60;
+#endif
     case EOVERFLOW: return 75;
     case ETXTBSY: return 26;
     default: return e > 0 && e < 0x2000 ? e : 5;  // (beyond these, the guest's numbers are the host's)

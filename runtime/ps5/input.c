@@ -921,3 +921,40 @@ SDL_Scancode SDL_GetScancodeFromKey(SDL_Keycode key, SDL_Keymod *mod) {
 
 // ---- the mouse: no cursor on the display plane, so "relative mode" is always what a USB mouse gives
 bool SDL_SetWindowRelativeMouseMode(SDL_Window *window, bool enabled) { (void)window; (void)enabled; return true; }
+
+// ---- Odyssey's further gamepad queries (sdl_shim_odyssey.h): the one DualSense, Sony's ids
+bool SDL_GamepadConnected(SDL_Gamepad *gamepad) { return ours(gamepad); }
+SDL_Gamepad *SDL_GetGamepadFromID(SDL_JoystickID id) {
+    return g_open_id && id == g_open_id ? &g_gamepad : NULL;
+}
+const char *SDL_GetGamepadNameForID(SDL_JoystickID id) {
+    return g_pad.present && id == g_pad.id ? "DualSense Wireless Controller" : NULL;
+}
+SDL_GamepadButtonLabel SDL_GetGamepadButtonLabel(SDL_Gamepad *gamepad, SDL_GamepadButton button) {
+    if (!gamepad) return SDL_GAMEPAD_BUTTON_LABEL_UNKNOWN;
+    switch (button) {
+    case SDL_GAMEPAD_BUTTON_SOUTH: return SDL_GAMEPAD_BUTTON_LABEL_CROSS;
+    case SDL_GAMEPAD_BUTTON_EAST: return SDL_GAMEPAD_BUTTON_LABEL_CIRCLE;
+    case SDL_GAMEPAD_BUTTON_WEST: return SDL_GAMEPAD_BUTTON_LABEL_SQUARE;
+    case SDL_GAMEPAD_BUTTON_NORTH: return SDL_GAMEPAD_BUTTON_LABEL_TRIANGLE;
+    default: return SDL_GAMEPAD_BUTTON_LABEL_UNKNOWN;
+    }
+}
+// (wireless: the desktop's DualSense audio haptics path stays off, it needs a USB audio device)
+SDL_JoystickConnectionState SDL_GetGamepadConnectionState(SDL_Gamepad *gamepad) {
+    return gamepad ? SDL_JOYSTICK_CONNECTION_WIRELESS : SDL_JOYSTICK_CONNECTION_INVALID;
+}
+SDL_GUID SDL_GetGamepadGUIDForID(SDL_JoystickID id) {
+    SDL_GUID g = {{0}};
+    if (g_pad.present && id == g_pad.id) memcpy(g.data, "PS5DualSense0000", 16);
+    return g;
+}
+const char *SDL_GetGamepadPath(SDL_Gamepad *gamepad) { (void)gamepad; return NULL; }
+const char *SDL_GetGamepadPathForID(SDL_JoystickID id) { (void)id; return NULL; }
+Uint16 SDL_GetGamepadVendor(SDL_Gamepad *gamepad) { return gamepad ? 0x054c : 0; }
+Uint16 SDL_GetGamepadVendorForID(SDL_JoystickID id) { return g_pad.present && id == g_pad.id ? 0x054c : 0; }
+Uint16 SDL_GetGamepadProduct(SDL_Gamepad *gamepad) { return gamepad ? 0x0ce6 : 0; }
+Uint16 SDL_GetGamepadProductForID(SDL_JoystickID id) { return g_pad.present && id == g_pad.id ? 0x0ce6 : 0; }
+const char *SDL_GetGamepadSerial(SDL_Gamepad *gamepad) { (void)gamepad; return NULL; }
+Uint64 SDL_GetGamepadSteamHandle(SDL_Gamepad *gamepad) { (void)gamepad; return 0; }
+bool SDL_SetGamepadPlayerIndex(SDL_Gamepad *gamepad, int player_index) { (void)player_index; return gamepad != NULL; }

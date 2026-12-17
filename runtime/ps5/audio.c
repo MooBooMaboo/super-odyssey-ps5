@@ -361,3 +361,10 @@ void SDL_DestroyAudioStream(SDL_AudioStream *stream) {
     free(stream->ring);
     free(stream);
 }
+
+uint32_t SDL_WasInit(uint32_t flags) {  // (Odyssey's audio service asks before using the device)
+    lock();
+    uint32_t r = (flags & SDL_INIT_AUDIO) && g.state == 1 ? SDL_INIT_AUDIO : 0;
+    unlock();
+    return r | (flags & (SDL_INIT_VIDEO | SDL_INIT_GAMEPAD));
+}

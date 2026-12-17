@@ -261,6 +261,17 @@ bool gamelib_tried(void) {
 }
 
 bool gamelib_load(const char *game_dir, char *why, size_t why_size) {
+#ifdef __PROSPERO__
+    // PS5: the game code is linked into the title (libgamecode.a + tools/gamelib_entry.c): nothing to find or check
+    (void)game_dir, (void)why, (void)why_size;
+    if (!gamelib_tried()) {
+        extern const GameLibTables *odyssey_game_tables(void);
+        g_tables = odyssey_game_tables();
+        LOG("[gamelib] linked game code: %u modules, main %llu functions\n", g_tables->nmodules,
+            (unsigned long long)*g_tables->modules[0].count);
+    }
+    return true;
+#endif
     if (!gamelib_tried()) {
         snprintf(g_error, sizeof g_error, "the game code hasn't been built yet: `make gen`, then `make` (README.md)");
         char c[3][1100];

@@ -20,7 +20,7 @@
 
 const char *g_romfs_dir;
 
-#ifndef __APPLE__
+#if !defined(__APPLE__) && !defined(__PROSPERO__)
 static void ui_exit_if_open(void) {
     extern SDL_Window *ui_window(void);
     extern void vk_exit_now(void);
@@ -85,6 +85,7 @@ static void rtld_init_main(Cpu *c) {
 // Claim the guest address range before anything else can map there. The host allocator places
 // regions at random addresses in the same window; on a collision, re-exec for a fresh layout.
 // (macOS also reserves the code mod's rtld slot below the window there, at a free place of its own: rt.h RTLD_BASE.)
+#ifndef __PROSPERO__  // (PS5: runtime/platform/main_ps5.c reserves it, once - a title can't re-exec)
 __attribute__((constructor(101))) static void reserve_guest_space(void) {
     if (plat_reserve_guest_space(GUEST_RESERVE_LO, GUEST_HI)) return;
     const char *tries = getenv("ODYSSEY_REEXEC");
@@ -100,6 +101,7 @@ __attribute__((constructor(101))) static void reserve_guest_space(void) {
     perror("re-exec");
     exit(1);
 }
+#endif
 
 // ------------------------------------------------------------------ boot / in-place reboot
 // Restarting the game (menu) reboots it inside this process: the window, GPU device, settings and shader caches stay.
@@ -129,7 +131,7 @@ void reboot_test_frame(uint64_t frame) {
 #ifdef __APPLE__
 extern const ResetFn __start_resets[] __asm__("section$start$__DATA$__rt_reset");
 extern const ResetFn __stop_resets[] __asm__("section$end$__DATA$__rt_reset");
-#elif defined(__linux__)
+#elif defined(__linux__) || defined(__PROSPERO__)
 extern const ResetFn __start_resets[], __stop_resets[];  // (ELF: defined by the linker)
 #else
 // PE/COFF: .rst$a < .rst$m (entries, hle.h) < .rst$z (the linker sorts by the text after '$')
@@ -175,6 +177,10 @@ static void reboot_idle(void) {  // (main thread, while guest threads stop) keep
         if (e.type == SDL_EVENT_QUIT) { LOG("window closed\n"); extern void vk_exit_now(void); vk_exit_now(); }
 }
 
+#ifdef __PROSPERO__
+void rt_main_boot(const char *root);  // (runtime/platform/main_ps5.c: its main)
+#endif
+static void teardown(void) __attribute__((unused));
 static void teardown(void) {
     uint64_t t0 = plat_now_ns();
     kernel_stop_threads(reboot_idle);
@@ -274,6 +280,9 @@ static void boot(const char *root) {
     kernel_run_main(t, t->handle, 0, init_fn, fini_fn);  // nn::init::Start(thread_handle, args_region, init, fini)
 }
 
+#ifdef __PROSPERO__
+void rt_main_boot(const char *root) { boot(root); }
+#else
 // (tests) ODYSSEY_MEM_TRACE=1: memory in RAM / committed every half second from the start, in the log - each jump next
 // to the log lines around it shows which step of the start-up it came from
 static int mem_trace(void *arg) {
@@ -476,3 +485,4 @@ int main(int argc, char **argv) {
         teardown();
     }
 }
+#endif  // !__PROSPERO__

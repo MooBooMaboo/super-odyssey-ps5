@@ -21,60 +21,12 @@
 
 #include "../paths.h"
 #include "../platform.h"
-#include "../settings.h"
-#include "../window_size.h"
-#include "video_defaults.h"
-#include "../../ps5/storagebroker/client.h"
+#include "../rt.h"
 
 #define HIGH_REFRESH_MHZ 119880
-// HDR default from the system's output at start (confirmed on .41, 2026-10-28: output status dynamic_range reads 2
-// with PS5 Settings > Video Output > HDR "On when supported" on an HDR TV, 1 with HDR off)
-#define HDR_AUTO_DEFAULT 1
 
 int64_t sceKernelGetDirectMemorySize(void);  // libkernel
-// The RADV VideoOut WSI uses these same entry points and output-status layout.
-int sceVideoOutOpen(int32_t user, int32_t bus, int32_t index, const void *parameter);
-int sceVideoOutClose(int32_t handle);
-int sceVideoOutGetOutputStatus(int32_t handle, void *status);
-int sceVideoOutGetCurrentOutputMode_(int32_t handle, void *mode);
-
-
-static VideoHdrCapability probe_hdr_capability(void) {
-    // Query before RADV opens VideoOut: the system's current output (its HDR setting on an HDR-capable TV). The
-    // output-status layout is RADV's struct videoout_output_status (resolution, dynamic_range, ...).
-    _Alignas(8) unsigned char status[192] = {0}, mode[32] = {0};
-    VideoHdrCapability hdr = VIDEO_HDR_UNKNOWN;
-    int handle = sceVideoOutOpen(0xff, 0, 0, NULL);
-    ps5_logf("[ps5] HDR probe: VideoOut open=%#x\n", (unsigned)handle);
-    if (handle >= 0) {
-        int sr = sceVideoOutGetOutputStatus(handle, status);
-        int mr = sceVideoOutGetCurrentOutputMode_(handle, mode);
-        ps5_logf("[ps5] HDR probe: output status=%#x current mode=%#x\n", (unsigned)sr, (unsigned)mr);
-        uint32_t dynamic_range, mode_size;
-        memcpy(&dynamic_range, status + 4, sizeof dynamic_range);
-        memcpy(&mode_size, mode, sizeof mode_size);
-        ps5_logf("[ps5] HDR probe: startup dynamic_range=%u mode_size=%u mode_color=%u\n",
-                 dynamic_range, mode_size, mode[6]);
-        // dynamic_range 2: the system outputs HDR; 1: SDR. (sceVideoOutGetCurrentOutputMode_ fails here, 0x80290018.)
-        if (sr == 0) hdr = dynamic_range == 2 ? VIDEO_HDR_CAPABLE : dynamic_range == 1 ? VIDEO_HDR_NOT_CAPABLE : VIDEO_HDR_UNKNOWN;
-        else if (mr == 0 && mode_size == 32)
-            hdr = mode[6] == 12 ? VIDEO_HDR_CAPABLE : VIDEO_HDR_NOT_CAPABLE;
-        for (unsigned i = 0; i < sizeof status; i += 16)
-            ps5_logf("[ps5] HDR probe: status +%03x %02x%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x\n",
-                     i, status[i], status[i+1], status[i+2], status[i+3], status[i+4], status[i+5], status[i+6], status[i+7],
-                     status[i+8], status[i+9], status[i+10], status[i+11], status[i+12], status[i+13], status[i+14], status[i+15]);
-        for (unsigned i = 0; i < sizeof mode; i += 16)
-            ps5_logf("[ps5] HDR probe: mode +%03x %02x%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x\n",
-                     i, mode[i], mode[i+1], mode[i+2], mode[i+3], mode[i+4], mode[i+5], mode[i+6], mode[i+7],
-                     mode[i+8], mode[i+9], mode[i+10], mode[i+11], mode[i+12], mode[i+13], mode[i+14], mode[i+15]);
-        ps5_logf("[ps5] HDR probe: VideoOut close=%#x\n", (unsigned)sceVideoOutClose(handle));
-    }
-    ps5_logf("[ps5] HDR at start: %s (system output dynamic range)\n",
-             hdr == VIDEO_HDR_CAPABLE ? "yes" : hdr == VIDEO_HDR_NOT_CAPABLE ? "no" : "unknown");
-    if (hdr == VIDEO_HDR_UNKNOWN) ps5_logf("[ps5] HDR capability unknown\n");
-    return hdr;
-}
-static VideoHdrCapability g_hdr_capability = VIDEO_HDR_UNKNOWN;
+void ps5_exit_title(void);                    // runtime/platform/main_ps5.c
 
 struct SDL_Window { int w, h; };  // the chosen mode's extent (0 x 0 until the surface is made)
 static SDL_Window g_window;
@@ -82,61 +34,10 @@ static SDL_DisplayMode g_mode = {.displayID = 1, .pixel_density = 1};
 static atomic_bool g_window_made, g_quit;
 static _Atomic float g_hz;  // the display plane's refresh rate (0 until the surface is made)
 static int g_plane_w, g_plane_h;
-static int g_effective_output = VIDEO_OUTPUT_4K;
-
-int ps5_effective_output(void) { return g_effective_output; }
-
 void ps5_output_extent(int *width, int *height) {
     *width = g_window.w;
     *height = g_window.h;
 }
-
-static void ps5_output_finalize(void) {
-    g_effective_output = g_settings.output;
-    if (g_effective_output == VIDEO_OUTPUT_AUTO) {
-        struct sb_client broker = {-1, 0};
-        int mode = 0;
-        int rc = sb_connect(&broker);
-        if (!rc) rc = sb_get_video_mode(&broker, &mode);
-        sb_close(&broker);
-        if (rc) {
-            ps5_logf("[ps5] output: broker video mode read failed (%d), using 4K\n", rc);
-            g_effective_output = VIDEO_OUTPUT_4K;
-        } else {
-            g_effective_output = video_output_from_mode(mode);
-            if (mode != 0 && mode != 2 && mode != 6 && mode != 19)
-                ps5_logf("[ps5] output: unknown video mode %d, using 4K\n", mode);
-            else
-                ps5_logf("[ps5] output: system video mode %d\n", mode);
-        }
-    }
-    int width, height;
-    video_output_extent(g_effective_output, &width, &height);
-    if (g_plane_w != 3840 || g_plane_h != 2160) {
-        width = g_plane_w;
-        height = g_plane_h;
-    }
-    g_window.w = g_mode.w = width;
-    g_window.h = g_mode.h = height;
-    const char *settings = getenv("SAVAGEWIND_SETTINGS");
-    if (!settings || !*settings) settings = "savagewind.ini";
-    char path[2048];
-    if (!rt_data_path(settings, path, sizeof path)) return;
-    FILE *f = fopen(path, "r");
-    if (!f && errno != ENOENT) return;
-    unsigned present = video_defaults_present(f);
-    bool readable = !f || !ferror(f);
-    if (f) fclose(f);
-    if (!readable) return;
-    bool changed = video_defaults_apply(&g_settings, present, g_window.w, g_window.h,
-                                        (unsigned)g_mode.refresh_rate_numerator,
-                                        HDR_AUTO_DEFAULT ? g_hdr_capability : VIDEO_HDR_UNKNOWN);
-    if (changed) settings_save();
-    ps5_logf("[ps5] output: %dx%d; FG %d, upscaler %d, quality %d, HDR %d\n",
-             g_window.w, g_window.h, g_settings.frame_gen, g_settings.upscaler,
-             g_settings.upscale_quality, g_settings.hdr);
-}
-
 
 // ---- SDL video
 bool SDL_Init(uint32_t flags) {
@@ -158,16 +59,7 @@ SDL_Window *SDL_CreateWindow(const char *title, int w, int h, SDL_WindowFlags fl
         ps5_logf("[ps5] window: the display plane is already the window\n");
         return NULL;
     }
-    g_hdr_capability = probe_hdr_capability();
-    // FIFO: VideoOut flips at vblank whatever the mode asked (its WSI), and framepace.c keeps the frame rate just
-    // under the refresh rate with VSync On, which keeps a VRR TV inside its range (D4)
-    if (g_settings.vsync != VSYNC_ON)
-        ps5_logf("[ps5] Video > VSync set to On (FIFO) for VideoOut, was %d\n", g_settings.vsync);
-    g_settings.vsync = VSYNC_ON;
     ps5_logf("[ps5] window: VideoOut display plane, its size from the display mode (asked %dx%d), no SDL video\n", w, h);
-    ps5_logf("[ps5] Video page (savagewind.ini): frame rate %d (0: off), upscaler %d, upscaler mode %d, anti-aliasing "
-             "%d, field of view %d%%\n", g_settings.fps_limit, g_settings.upscaler, g_settings.upscale_quality,
-             g_settings.antialias, g_settings.fov);
     return &g_window;
 }
 
@@ -199,7 +91,6 @@ float SDL_GetFloatProperty(SDL_PropertiesID props, const char *name, float defau
     (void)props; (void)name;
     return default_value;
 }
-void rt_window_icon(SDL_Window *w) { (void)w; }  // (a title's icon is sce_sys/icon0.png)
 
 // ---- the Vulkan surface: VK_KHR_display on VideoOut
 const char *const *SDL_Vulkan_GetInstanceExtensions(Uint32 *count) {
@@ -225,6 +116,7 @@ static long title_attribute3(void) {
 // the larger; at the same extent, the refresh rate nearest 119.88 Hz. The wanted extent is Video > Resolution
 // (g_settings.window_w / window_h, savagewind.ini window_size; runtime/ps5/video_page.cpp), read when the surface is
 // made: a choice applies at the next start.
+typedef struct { int w, h; } WinSize;
 static bool mode_better(const VkDisplayModeParametersKHR *a, const VkDisplayModeParametersKHR *b, WinSize want) {
     bool wa = a->visibleRegion.width == (uint32_t)want.w && a->visibleRegion.height == (uint32_t)want.h;
     bool wb = b->visibleRegion.width == (uint32_t)want.w && b->visibleRegion.height == (uint32_t)want.h;
@@ -277,7 +169,9 @@ bool SDL_Vulkan_CreateSurface(SDL_Window *window, VkInstance instance, const VkA
     vkGetDisplayModePropertiesKHR(pd, dp.display, &nm, modes);
     ps5_logf("[ps5] VideoOut: display \"%s\" %ux%u, %u modes\n", dp.displayName ? dp.displayName : "?",
              dp.physicalResolution.width, dp.physicalResolution.height, nm);
-    WinSize want = {g_settings.window_w, g_settings.window_h};
+    WinSize want = {0, 0};  // (Auto: the largest extent; ODYSSEY_PS5_MODE=WxH picks one the display reports)
+    const char *wm = getenv("ODYSSEY_PS5_MODE");
+    if (wm) sscanf(wm, "%dx%d", &want.w, &want.h);
     bool want_reported = false;
     int best = -1;
     for (uint32_t i = 0; i < nm; i++) {
@@ -290,7 +184,7 @@ bool SDL_Vulkan_CreateSurface(SDL_Window *window, VkInstance instance, const VkA
         if (best < 0 || mode_better(m, &modes[best].parameters, want)) best = (int)i;
     }
     if (want.w > 0 && want.h > 0)
-        ps5_logf("[ps5] Video > Resolution: %dx%d (savagewind.ini)%s\n", want.w, want.h,
+        ps5_logf("[ps5] Video > Resolution: %dx%d (ODYSSEY_PS5_MODE)%s\n", want.w, want.h,
                  want_reported ? "" : ", not a mode this display reports: Auto");
     else
         ps5_logf("[ps5] Video > Resolution: Auto (the largest mode)\n");
@@ -318,7 +212,6 @@ bool SDL_Vulkan_CreateSurface(SDL_Window *window, VkInstance instance, const VkA
     g_mode.refresh_rate_numerator = (int)mode->parameters.refreshRate;
     g_mode.refresh_rate_denominator = 1000;
     atomic_store(&g_hz, hz);
-    ps5_output_finalize();
     long a3 = title_attribute3();
     ps5_logf("[ps5] VideoOut: chose mode %d: display plane surface %dx%d at %.3f Hz, present mode FIFO\n", best,
              window->w, window->h, hz);
@@ -328,35 +221,6 @@ bool SDL_Vulkan_CreateSurface(SDL_Window *window, VkInstance instance, const VkA
              a3, a3 >= 0 && (a3 & 0x40000) && !(a3 & 0x80000) ? "on" : "off",
              a3 >= 0 && (a3 & 0x40) ? "declared" : "not declared");
     return true;
-}
-
-// ---- output modes (runtime/window_size.h): the display plane's one size, the chosen mode's (0 x 0 before)
-static WinSize display_size(void) { return (WinSize){g_mode.w, g_mode.h}; }
-const char *winsize_aspect(int w, int h) { return h > 0 && (long long)w * 9 == (long long)h * 16 ? "16:9" : NULL; }
-// The sizes offered: the extents the display reports, largest first (the surface's own until it is made)
-int winsize_list(WinSize *out, bool fullscreen) {
-    (void)fullscreen;
-    int n = atomic_load(&g_nreported);
-    for (int i = 0; i < n; i++) out[i] = g_reported[i];
-    if (n) return n;
-    out[0] = display_size();
-    return 1;
-}
-WinSize winsize_effective(bool fullscreen) { (void)fullscreen; return display_size(); }
-WinSize winsize_default(bool fullscreen) { (void)fullscreen; return display_size(); }
-WinSize winsize_desktop(void) { return display_size(); }
-float winsize_refresh_rate(void) { return atomic_load(&g_hz); }
-void winsize_name(WinSize s, const char *native, char *buf, int n) {
-    const char *a = winsize_aspect(s.w, s.h);
-    if (native) snprintf(buf, (size_t)n, "%d x %d  (%s%s%s)", s.w, s.h, a ? a : "", a ? ", " : "", native);
-    else snprintf(buf, (size_t)n, "%d x %d", s.w, s.h);
-}
-bool winsize_virtual(int *w, int *h) { (void)w; (void)h; return false; }
-void winsize_refresh(void *sdl_window) { (void)sdl_window; }
-void winsize_apply(void *sdl_window) {
-    (void)sdl_window;
-    ps5_logf("[window] VideoOut display plane, fullscreen in the display's mode (Video > Resolution applies at the next "
-             "start)\n");
 }
 
 // ---- events: a quit request (game_options.mm Quit) and the input devices' events (runtime/ps5/input.c, read as the
@@ -420,3 +284,18 @@ int SDL_GetNumLogicalCPUCores(void) {
     return n > 0 ? (int)n : 1;
 }
 int SDL_GetSystemRAM(void) { return (int)(sceKernelGetDirectMemorySize() >> 20); }
+
+// ---- Odyssey's further window calls (sdl_shim_odyssey.h): the display plane is the one window, id 1
+void SDL_HideWindow(SDL_Window *window) { (void)window; }
+void SDL_DestroyWindow(SDL_Window *window) { (void)window; }
+bool SDL_SetWindowSize(SDL_Window *window, int w, int h) { (void)window, (void)w, (void)h; return false; }
+SDL_WindowID SDL_GetWindowID(SDL_Window *window) { return window == &g_window ? 1 : 0; }
+SDL_Window *SDL_GetWindowFromID(SDL_WindowID id) { return id == 1 && atomic_load(&g_window_made) ? &g_window : NULL; }
+SDL_Window *SDL_GetKeyboardFocus(void) { return atomic_load(&g_window_made) ? &g_window : NULL; }
+bool SDL_GetWindowRelativeMouseMode(SDL_Window *window) { (void)window; return false; }
+SDL_DisplayID SDL_GetDisplayForWindow(SDL_Window *window) { return window ? g_mode.displayID : 0; }
+const SDL_DisplayMode *SDL_GetCurrentDisplayMode(SDL_DisplayID display) { return SDL_GetDesktopDisplayMode(display); }
+void *SDL_GetPointerProperty(SDL_PropertiesID props, const char *name, void *default_value) {
+    (void)props, (void)name;
+    return default_value;
+}

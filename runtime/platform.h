@@ -15,6 +15,19 @@
 extern "C" {
 #endif
 
+#ifdef __PROSPERO__
+// ---- PS5 (runtime/platform/ps5.c, runtime/ps5/log.c): the title's log, and the guest memory's direct-memory backing
+void ps5_logf(const char *format, ...) __attribute__((format(printf, 1, 2)));
+void ps5_log_init(bool sync);
+void ps5_log_fatal_mode(void);
+bool plat_guest_is_committed(uint64_t addr, size_t size);
+void plat_guest_access_lock(void);
+void plat_guest_access_unlock(void);
+// Guest threads' host stacks at fixed addresses, clear of RADV's 4 GiB shader address window (platform/ps5.c)
+#include <pthread.h>
+int plat_guest_thread_create(pthread_t *thread, void *(*entry)(void *), void *arg);
+#endif
+
 // ---- guest address space
 // Claim [lo, hi) for the guest at exactly that address, readable/writable (pages may be backed lazily).
 bool plat_reserve_guest(uint64_t lo, uint64_t hi);

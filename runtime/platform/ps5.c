@@ -15,6 +15,7 @@
 #include <ps5platform/klog.h>
 
 #include "../platform.h"
+#include "../rt.h"
 
 
 #define CHUNK (1ull << 20)
@@ -41,6 +42,7 @@ typedef struct {
 } StackRange;
 
 static uint64_t guest_lo, guest_hi;
+uint64_t g_guest_hi = GUEST_HI_DEFAULT, g_heap_max = HEAP_MAX_DEFAULT;  // (rt.h: fixed on the PS5, plat_extend_guest)
 static DirectUnit guest_units[MAX_GUEST_CHUNKS];
 // Bits set by decommit, cleared on explicit recommit; protected by guest_access_lock.
 static uint64_t guest_freed[MAX_GUEST_CHUNKS][CHUNK / 4096 / 64];
@@ -101,7 +103,7 @@ bool plat_reserve_guest(uint64_t lo, uint64_t hi) {
     guest_hi = hi;
     plat_guest_access_unlock();
     char line[160];
-    snprintf(line, sizeof line, "savagewind: guest reserved %#llx-%#llx\n",
+    snprintf(line, sizeof line, "odyssey: guest reserved %#llx-%#llx\n",
              (unsigned long long)lo, (unsigned long long)hi);
     sceKernelDebugOutText(0, line);
     return true;
@@ -186,12 +188,19 @@ bool plat_guest_is_committed(uint64_t addr, size_t size) {
     return true;
 }
 
-// Unsupported write watch disables the Vulkan heap copy, which is unnecessary on PS5 unified memory.
-long plat_written_pages(uint64_t addr, uint64_t size, uint64_t *pages, size_t max) {
-    (void)addr; (void)size; (void)pages; (void)max;
+// No write tracking (as on Linux): the Vulkan heap copy is unnecessary on PS5 unified memory.
+int plat_written_pages(uint64_t addr, uint64_t size, uint64_t *pages, int max, uint64_t *page) {
+    (void)addr; (void)size; (void)pages; (void)max; (void)page;
     return -1;
 }
-int plat_any_written(uint64_t addr, uint64_t size) { (void)addr; (void)size; return -1; }
+
+// The whole window at start-up. A title can't re-exec for a fresh layout: failing here is fatal (runtime/main.c).
+bool plat_reserve_guest_space(uint64_t lo, uint64_t hi) { return plat_reserve_guest(lo, hi); }
+bool plat_extend_guest(uint64_t lo, uint64_t hi, uint64_t new_hi) { (void)lo, (void)hi, (void)new_hi; return false; }
+// No shared pages or aliases: the code mod (svcMapProcessMemory) is off on the PS5
+bool plat_share(uint64_t addr, uint64_t size) { (void)addr, (void)size; return false; }
+bool plat_alias(uint64_t dst, uint64_t src, uint64_t size) { (void)dst, (void)src, (void)size; return false; }
+bool plat_unalias(uint64_t dst, uint64_t size) { (void)dst, (void)size; return false; }
 
 bool plat_reset_guest(uint64_t lo, uint64_t hi) {
     // In-process reboot is not implemented in the M2 title.
@@ -269,7 +278,6 @@ static void crash_handler(int sig, siginfo_t *si, void *context) {
     }
     ucontext_t *uc = context;
     uint64_t pc = uc->uc_mcontext.mc_rip;
-    g_fault_is_write = !!(uc->uc_mcontext.mc_err & 2);
     if (rt_fault_watch(a, pc)) return;
     char what[64];  // (si_code: SEGV_MAPERR 1 / SEGV_ACCERR 2; err: the CPU's page-fault error code, bit 1 a write)
     snprintf(what, sizeof what, "signal %d (si_code %d, err %#llx)", sig, si->si_code,
@@ -316,13 +324,40 @@ void plat_cpu_placement(void) {
         fprintf(stderr, "[cpu] one-per-core placement unavailable on PS5; keeping the title affinity\n");
 }
 void plat_thread_realtime(uint64_t period_ns) { (void)period_ns; }
+int plat_thread_boost_begin(void) { return 0; }
+void plat_thread_boost_end(int old) { (void)old; }
+void plat_thread_guest_priority(bool high) { (void)high; }
+bool plat_is_steam_deck(void) { return false; }
+uint64_t plat_process_cpu_ns(void) {
+    struct timespec ts;
+    if (clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &ts)) return 0;
+    return (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
+}
+uint64_t plat_private_bytes(void) { return 0; }
+uint64_t plat_resident_bytes(void) { return 0; }
+uint64_t plat_total_ram(void) { return (uint64_t)sceKernelGetDirectMemorySize(); }
+uint64_t plat_guest_bytes(void) {
+    uint64_t n = 0;
+    for (uint64_t i = 0; guest_hi && i < (guest_hi - guest_lo) / GUEST_UNIT; i++)
+        n += atomic_load(&guest_units[i].state) == 2 ? GUEST_UNIT : 0;
+    return n;
+}
+uint64_t plat_heap_bytes(void) { return 0; }
+void plat_heap_histogram(void) {}
+void plat_heap_check(const char *where) { (void)where; }
+void plat_sample_this_thread(uint64_t now_ms) { (void)now_ms; }
+const char *plat_log_path(void) { return ""; }
+void plat_parent_line(const char *line) { ps5_logf("%s\n", line); }
 uint64_t plat_thread_cpu_ns(void) {
     struct timespec ts;
     if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts)) return 0;
     return (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
 }
 void plat_init(void) {}
-bool plat_exe_path(char *buf, size_t size) { (void)buf; (void)size; return false; }
+bool plat_exe_path(char *buf, size_t size) {  // (the title's files: /app0, read-only)
+    snprintf(buf, size, "/app0/eboot.bin");
+    return true;
+}
 void plat_exec(char *const argv[]) { (void)argv; fprintf(stderr, "PS5: exec is unavailable\n"); }
 PlatProc plat_spawn(const char *const argv[], const char *log_path, bool append_log) {
     (void)argv; (void)log_path; (void)append_log;

@@ -5,6 +5,7 @@
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>
+#include <wchar.h>
 #ifdef __cplusplus
 extern "C" {  // (the shared UI sources are C++)
 #endif
@@ -63,7 +64,8 @@ typedef enum {
     SDL_SCANCODE_SPACE = 44, SDL_SCANCODE_GRAVE = 53, SDL_SCANCODE_CAPSLOCK = 57,
     SDL_SCANCODE_F1 = 58, SDL_SCANCODE_F7 = 64, SDL_SCANCODE_F8 = 65, SDL_SCANCODE_F9 = 66,
     SDL_SCANCODE_F11 = 68, SDL_SCANCODE_F12 = 69,
-    SDL_SCANCODE_INSERT = 73, SDL_SCANCODE_PAGEUP = 75, SDL_SCANCODE_DELETE = 76, SDL_SCANCODE_PAGEDOWN = 78,
+    SDL_SCANCODE_INSERT = 73, SDL_SCANCODE_HOME = 74, SDL_SCANCODE_PAGEUP = 75, SDL_SCANCODE_DELETE = 76,
+    SDL_SCANCODE_END = 77, SDL_SCANCODE_PAGEDOWN = 78,
     SDL_SCANCODE_RIGHT = 79, SDL_SCANCODE_LEFT = 80, SDL_SCANCODE_DOWN = 81, SDL_SCANCODE_UP = 82,
     SDL_SCANCODE_KP_ENTER = 88, SDL_SCANCODE_KP_1 = 89, SDL_SCANCODE_KP_2 = 90, SDL_SCANCODE_KP_3 = 91,
     SDL_SCANCODE_KP_4 = 92, SDL_SCANCODE_KP_5 = 93, SDL_SCANCODE_KP_6 = 94, SDL_SCANCODE_KP_7 = 95,
@@ -96,7 +98,10 @@ bool SDL_SetWindowRelativeMouseMode(SDL_Window *window, bool enabled);
 typedef struct SDL_Gamepad SDL_Gamepad;
 typedef enum {
     SDL_GAMEPAD_TYPE_UNKNOWN = 0, SDL_GAMEPAD_TYPE_STANDARD, SDL_GAMEPAD_TYPE_XBOX360, SDL_GAMEPAD_TYPE_XBOXONE,
-    SDL_GAMEPAD_TYPE_PS3, SDL_GAMEPAD_TYPE_PS4, SDL_GAMEPAD_TYPE_PS5
+    SDL_GAMEPAD_TYPE_PS3, SDL_GAMEPAD_TYPE_PS4, SDL_GAMEPAD_TYPE_PS5,
+    SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO, SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_LEFT,
+    SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT, SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR,
+    SDL_GAMEPAD_TYPE_GAMECUBE, SDL_GAMEPAD_TYPE_COUNT
 } SDL_GamepadType;
 typedef enum {
     SDL_GAMEPAD_BUTTON_SOUTH, SDL_GAMEPAD_BUTTON_EAST, SDL_GAMEPAD_BUTTON_WEST, SDL_GAMEPAD_BUTTON_NORTH,
@@ -113,7 +118,8 @@ typedef enum {
     SDL_GAMEPAD_AXIS_LEFT_TRIGGER, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, SDL_GAMEPAD_AXIS_COUNT
 } SDL_GamepadAxis;
 #define SDL_STANDARD_GRAVITY 9.80665f
-typedef enum { SDL_SENSOR_ACCEL = 1, SDL_SENSOR_GYRO = 2 } SDL_SensorType;
+typedef enum { SDL_SENSOR_INVALID = -1, SDL_SENSOR_UNKNOWN, SDL_SENSOR_ACCEL, SDL_SENSOR_GYRO, SDL_SENSOR_ACCEL_L,
+               SDL_SENSOR_GYRO_L, SDL_SENSOR_ACCEL_R, SDL_SENSOR_GYRO_R } SDL_SensorType;
 SDL_JoystickID *SDL_GetGamepads(int *count);  // (SDL_free the list)
 void SDL_free(void *mem);
 SDL_Gamepad *SDL_OpenGamepad(SDL_JoystickID instance_id);
@@ -179,24 +185,33 @@ enum {
     SDL_EVENT_JOYSTICK_AXIS_MOTION = 0x600, SDL_EVENT_JOYSTICK_BUTTON_DOWN = 0x603, SDL_EVENT_JOYSTICK_BUTTON_UP,
     SDL_EVENT_JOYSTICK_ADDED,
     SDL_EVENT_GAMEPAD_AXIS_MOTION = 0x650, SDL_EVENT_GAMEPAD_BUTTON_DOWN, SDL_EVENT_GAMEPAD_BUTTON_UP,
-    SDL_EVENT_GAMEPAD_ADDED, SDL_EVENT_GAMEPAD_REMOVED, SDL_EVENT_GAMEPAD_SENSOR_UPDATE = 0x659,
+    SDL_EVENT_GAMEPAD_ADDED, SDL_EVENT_GAMEPAD_REMOVED, SDL_EVENT_GAMEPAD_REMAPPED, SDL_EVENT_GAMEPAD_TOUCHPAD_DOWN,
+    SDL_EVENT_GAMEPAD_TOUCHPAD_MOTION, SDL_EVENT_GAMEPAD_TOUCHPAD_UP, SDL_EVENT_GAMEPAD_SENSOR_UPDATE = 0x659,
 };
 #define SDL_EVENT_HEAD uint32_t type, reserved; uint64_t timestamp
 typedef struct { SDL_EVENT_HEAD; uint32_t windowID; uint32_t which; SDL_Scancode scancode; SDL_Keycode key;
                  SDL_Keymod mod; bool down, repeat; } SDL_KeyboardEvent;
 typedef struct { SDL_EVENT_HEAD; uint32_t windowID; const char *text; } SDL_TextInputEvent;
-typedef struct { SDL_EVENT_HEAD; float x, y, xrel, yrel; } SDL_MouseMotionEvent;
-typedef struct { SDL_EVENT_HEAD; Uint8 button; bool down; float x, y; } SDL_MouseButtonEvent;
+typedef uint32_t SDL_MouseID;
+typedef struct { SDL_EVENT_HEAD; uint32_t windowID; SDL_MouseID which; uint32_t state; float x, y, xrel, yrel; }
+    SDL_MouseMotionEvent;
+typedef struct { SDL_EVENT_HEAD; uint32_t windowID; SDL_MouseID which; Uint8 button; bool down; Uint8 clicks, padding;
+                 float x, y; } SDL_MouseButtonEvent;
 typedef enum { SDL_MOUSEWHEEL_NORMAL, SDL_MOUSEWHEEL_FLIPPED } SDL_MouseWheelDirection;
-typedef struct { SDL_EVENT_HEAD; float x, y; SDL_MouseWheelDirection direction; } SDL_MouseWheelEvent;
+typedef struct { SDL_EVENT_HEAD; uint32_t windowID; SDL_MouseID which; float x, y; SDL_MouseWheelDirection direction;
+                 float mouse_x, mouse_y; } SDL_MouseWheelEvent;
+typedef struct { SDL_EVENT_HEAD; uint32_t windowID; int32_t data1, data2; } SDL_WindowEvent;
 typedef struct { SDL_EVENT_HEAD; SDL_JoystickID which; } SDL_GamepadDeviceEvent;
 typedef struct { SDL_EVENT_HEAD; SDL_JoystickID which; Uint8 axis; Sint16 value; } SDL_GamepadAxisEvent;
 typedef struct { SDL_EVENT_HEAD; SDL_JoystickID which; Uint8 button; bool down; } SDL_GamepadButtonEvent;
 typedef struct { SDL_EVENT_HEAD; SDL_JoystickID which; int32_t sensor; float data[3]; uint64_t sensor_timestamp; }
     SDL_GamepadSensorEvent;
+typedef struct { SDL_EVENT_HEAD; SDL_JoystickID which; int32_t touchpad, finger; float x, y, pressure; }
+    SDL_GamepadTouchpadEvent;
 #undef SDL_EVENT_HEAD
 typedef union SDL_Event {
     uint32_t type;
+    SDL_WindowEvent window;
     SDL_KeyboardEvent key;
     SDL_TextInputEvent text;
     SDL_MouseMotionEvent motion;
@@ -206,6 +221,7 @@ typedef union SDL_Event {
     SDL_GamepadAxisEvent gaxis;
     SDL_GamepadButtonEvent gbutton;
     SDL_GamepadSensorEvent gsensor;
+    SDL_GamepadTouchpadEvent gtouchpad;
     uint8_t padding[128];
 } SDL_Event;
 bool SDL_WaitEventTimeout(SDL_Event *event, int32_t timeout_ms);
@@ -219,6 +235,14 @@ void SDL_Delay(uint32_t ms);
 void SDL_DelayPrecise(uint64_t ns);
 int SDL_GetNumLogicalCPUCores(void);
 int SDL_GetSystemRAM(void);
+
+#ifdef __cplusplus
+}
+#endif
+#include "sdl_shim_odyssey.h"  // (Odyssey's runtime: the rest of what it calls)
+#ifdef __cplusplus
+extern "C" {
+#endif
 
 #ifdef __cplusplus
 }

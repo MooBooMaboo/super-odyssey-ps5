@@ -400,6 +400,13 @@ static void thread_start(KThread *t) {
     extern void *plat_thread_start_reserved(void *(*fn)(void *), void *arg, uint64_t stack);
     if (!commit && (t->win_handle = plat_thread_start_reserved(thread_main, t, stack))) return;
 #endif
+#ifdef __PROSPERO__
+    // PS5: 256 MB stacks at fixed addresses (platform/ps5.c); left to the kernel they fill RADV's shader address window
+    (void)stack;
+    int rc = plat_guest_thread_create(&t->host, thread_main, t);
+    if (rc) FATAL("guest thread creation failed: %d\n", rc);
+    return;
+#endif
     pthread_attr_t attr;
     pthread_attr_init(&attr);
     pthread_attr_setstacksize(&attr, stack);
