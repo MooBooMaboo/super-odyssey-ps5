@@ -2,6 +2,7 @@
 // runtime/ps5/window.c and input.c, SDL_WasInit in audio.c.
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <errno.h>
+#include <stdarg.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -140,3 +141,53 @@ SDL_hid_device *SDL_hid_open_path(const char *path) { (void)path; return NULL; }
 int SDL_hid_close(SDL_hid_device *d) { (void)d; return 0; }
 int SDL_hid_send_feature_report(SDL_hid_device *d, const unsigned char *b, size_t n) { (void)d, (void)b, (void)n; return -1; }
 int SDL_hid_get_feature_report(SDL_hid_device *d, unsigned char *b, size_t n) { (void)d, (void)b, (void)n; return -1; }
+
+// ---- the overlay menu's (runtime/ui/menu.mm): the TV as the one display, its mode the system's
+void SDL_Log(const char *fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    vfprintf(stderr, fmt, ap);
+    va_end(ap);
+    fputc('\n', stderr);
+}
+void SDL_LogWarn(int category, const char *fmt, ...) {
+    (void)category;
+    va_list ap;
+    va_start(ap, fmt);
+    vfprintf(stderr, fmt, ap);
+    va_end(ap);
+    fputc('\n', stderr);
+}
+SDL_DisplayID *SDL_GetDisplays(int *count) {
+    SDL_DisplayID *ids = calloc(2, sizeof *ids);  // (0-terminated, the caller's SDL_free)
+    if (ids) ids[0] = SDL_GetPrimaryDisplay();
+    if (count) *count = ids ? 1 : 0;
+    return ids;
+}
+const char *SDL_GetDisplayName(SDL_DisplayID display) { (void)display; return "TV"; }
+SDL_DisplayMode **SDL_GetFullscreenDisplayModes(SDL_DisplayID display, int *count) {
+    (void)display;
+    if (count) *count = 0;
+    return calloc(1, sizeof(SDL_DisplayMode *));  // (none to choose: the system sets the TV's mode)
+}
+bool SDL_GetClosestFullscreenDisplayMode(SDL_DisplayID display, int w, int h, float refresh_rate,
+                                         bool include_high_density_modes, SDL_DisplayMode *closest) {
+    (void)display, (void)w, (void)h, (void)refresh_rate, (void)include_high_density_modes, (void)closest;
+    return false;
+}
+SDL_Window *SDL_GetMouseFocus(void) { return SDL_GetKeyboardFocus(); }
+float SDL_GetWindowPixelDensity(SDL_Window *window) { (void)window; return 1.0f; }
+bool SDL_SetWindowFullscreen(SDL_Window *window, bool fullscreen) { (void)window, (void)fullscreen; return true; }
+bool SDL_SetWindowFullscreenMode(SDL_Window *window, const SDL_DisplayMode *mode) { (void)window, (void)mode; return true; }
+bool SDL_SetWindowPosition(SDL_Window *window, int x, int y) { (void)window, (void)x, (void)y; return true; }
+bool SDL_SyncWindow(SDL_Window *window) { (void)window; return true; }
+bool SDL_StartTextInput(SDL_Window *window) { (void)window; return true; }  // (the menu's own on-screen keyboard: ui/osk.mm)
+bool SDL_StopTextInput(SDL_Window *window) { (void)window; return true; }
+void SDL_ShowOpenFileDialog(SDL_DialogFileCallback callback, void *userdata, SDL_Window *window,
+                            const SDL_DialogFileFilter *filters, int nfilters, const char *default_location,
+                            bool allow_many) {
+    (void)window, (void)filters, (void)nfilters, (void)default_location, (void)allow_many;
+    fprintf(stderr, "[ps5] no file dialog on the PS5\n");
+    static const char *const none[] = {NULL};
+    if (callback) callback(userdata, none, -1);  // (an empty list: nothing picked)
+}

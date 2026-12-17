@@ -47,6 +47,13 @@ int main(void) {
     mkdir(DATA_ROOT, 0777);
     setenv("ODYSSEY_DATA_ROOT", DATA_ROOT, 0);
     setenv("ODYSSEY_NO_CONFIG", "1", 1);  // (no configuration page: the settings file in the data root)
+    // The desktop's shader preparation runs in a process of its own (plat_spawn): none here, so the start's warm-up -
+    // the pipelines of earlier runs, from cache/ - isn't held for it (nvn/vulkan/device.c prewarm_held)
+    setenv("ODYSSEY_PREWARM_BEFORE_PREP", "1", 1);
+    // The desktop saves the pipeline cache (cache/vk_pipelines.bin) at a clean exit; a PS5 title is closed from the PS
+    // button and killed, so it never was - every start compiled every pipeline again (the stutters). Save it while
+    // playing (nvn/vulkan/device.c pcache_autosave: after new compiles, at most every few minutes).
+    setenv("ODYSSEY_AUTOSAVE_PCACHE", "1", 1);
     plat_init();
     rt_paths_init();  // (the data root becomes the working directory: runtime/ps5/vcwd.c)
     extern int vcwd_self_test(void);

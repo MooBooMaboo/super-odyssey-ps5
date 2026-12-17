@@ -42,6 +42,9 @@ typedef int16_t Sint16;
 typedef uint32_t SDL_JoystickID;
 typedef uint32_t SDL_Keycode;
 typedef uint16_t SDL_Keymod;
+#define SDL_KMOD_CTRL 0x00c0u
+#define SDL_KMOD_ALT 0x0300u
+#define SDL_KMOD_GUI 0x0c00u
 #define SDL_KMOD_NONE 0x0000u
 #define SDL_KMOD_LSHIFT 0x0001u
 #define SDL_KMOD_RSHIFT 0x0002u
@@ -57,7 +60,8 @@ typedef enum {
     SDL_SCANCODE_A = 4, SDL_SCANCODE_C = 6, SDL_SCANCODE_D = 7, SDL_SCANCODE_E = 8, SDL_SCANCODE_F = 9,
     SDL_SCANCODE_I = 12, SDL_SCANCODE_J = 13, SDL_SCANCODE_K = 14, SDL_SCANCODE_L = 15, SDL_SCANCODE_M = 16,
     SDL_SCANCODE_O = 18, SDL_SCANCODE_P = 19, SDL_SCANCODE_Q = 20, SDL_SCANCODE_R = 21, SDL_SCANCODE_S = 22,
-    SDL_SCANCODE_T = 23, SDL_SCANCODE_U = 24, SDL_SCANCODE_W = 26,
+    SDL_SCANCODE_T = 23, SDL_SCANCODE_U = 24, SDL_SCANCODE_V = 25, SDL_SCANCODE_W = 26, SDL_SCANCODE_X = 27,
+    SDL_SCANCODE_Z = 29,
     SDL_SCANCODE_1 = 30, SDL_SCANCODE_2 = 31, SDL_SCANCODE_3 = 32, SDL_SCANCODE_4 = 33, SDL_SCANCODE_5 = 34,
     SDL_SCANCODE_6 = 35, SDL_SCANCODE_7 = 36, SDL_SCANCODE_8 = 37, SDL_SCANCODE_9 = 38, SDL_SCANCODE_0 = 39,
     SDL_SCANCODE_RETURN = 40, SDL_SCANCODE_ESCAPE = 41, SDL_SCANCODE_BACKSPACE = 42, SDL_SCANCODE_TAB = 43,
@@ -179,6 +183,7 @@ float SDL_GetFloatProperty(SDL_PropertiesID props, const char *name, float defau
 // The display plane has no window events. Types and field names are SDL3's; each kind keeps only what is read.
 enum {
     SDL_EVENT_QUIT = 0x100,
+    SDL_EVENT_DISPLAY_ADDED = 0x152, SDL_EVENT_DISPLAY_REMOVED,
     SDL_EVENT_WINDOW_FOCUS_GAINED = 0x20e, SDL_EVENT_WINDOW_FOCUS_LOST,
     SDL_EVENT_KEY_DOWN = 0x300, SDL_EVENT_KEY_UP, SDL_EVENT_TEXT_EDITING, SDL_EVENT_TEXT_INPUT,
     SDL_EVENT_MOUSE_MOTION = 0x400, SDL_EVENT_MOUSE_BUTTON_DOWN, SDL_EVENT_MOUSE_BUTTON_UP, SDL_EVENT_MOUSE_WHEEL,
@@ -187,12 +192,18 @@ enum {
     SDL_EVENT_GAMEPAD_AXIS_MOTION = 0x650, SDL_EVENT_GAMEPAD_BUTTON_DOWN, SDL_EVENT_GAMEPAD_BUTTON_UP,
     SDL_EVENT_GAMEPAD_ADDED, SDL_EVENT_GAMEPAD_REMOVED, SDL_EVENT_GAMEPAD_REMAPPED, SDL_EVENT_GAMEPAD_TOUCHPAD_DOWN,
     SDL_EVENT_GAMEPAD_TOUCHPAD_MOTION, SDL_EVENT_GAMEPAD_TOUCHPAD_UP, SDL_EVENT_GAMEPAD_SENSOR_UPDATE = 0x659,
+    SDL_EVENT_FINGER_DOWN = 0x700, SDL_EVENT_FINGER_UP,
 };
 #define SDL_EVENT_HEAD uint32_t type, reserved; uint64_t timestamp
 typedef struct { SDL_EVENT_HEAD; uint32_t windowID; uint32_t which; SDL_Scancode scancode; SDL_Keycode key;
                  SDL_Keymod mod; bool down, repeat; } SDL_KeyboardEvent;
 typedef struct { SDL_EVENT_HEAD; uint32_t windowID; const char *text; } SDL_TextInputEvent;
 typedef uint32_t SDL_MouseID;
+#define SDL_TOUCH_MOUSEID ((SDL_MouseID)-1)
+#define SDL_PEN_MOUSEID ((SDL_MouseID)-2)
+typedef struct { SDL_EVENT_HEAD; } SDL_CommonEvent;
+typedef struct { SDL_EVENT_HEAD; uint64_t touchID, fingerID; float x, y, dx, dy, pressure; uint32_t windowID; }
+    SDL_TouchFingerEvent;
 typedef struct { SDL_EVENT_HEAD; uint32_t windowID; SDL_MouseID which; uint32_t state; float x, y, xrel, yrel; }
     SDL_MouseMotionEvent;
 typedef struct { SDL_EVENT_HEAD; uint32_t windowID; SDL_MouseID which; Uint8 button; bool down; Uint8 clicks, padding;
@@ -211,6 +222,8 @@ typedef struct { SDL_EVENT_HEAD; SDL_JoystickID which; int32_t touchpad, finger;
 #undef SDL_EVENT_HEAD
 typedef union SDL_Event {
     uint32_t type;
+    SDL_CommonEvent common;
+    SDL_TouchFingerEvent tfinger;
     SDL_WindowEvent window;
     SDL_KeyboardEvent key;
     SDL_TextInputEvent text;

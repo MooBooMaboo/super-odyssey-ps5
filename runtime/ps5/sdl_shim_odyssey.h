@@ -159,4 +159,38 @@ int SDL_hid_get_feature_report(SDL_hid_device *dev, unsigned char *data, size_t 
 
 #ifdef __cplusplus
 }
+
 #endif
+
+// ---- the overlay menu's (runtime/ui/menu.mm): one display, the TV, whose mode the system sets - no fullscreen or
+// window placement, no file dialogs (the menu's "pick a file" rows answer that none was picked); logging to stderr
+#ifdef __cplusplus
+extern "C" {
+#endif
+#define SDL_WINDOWPOS_CENTERED_DISPLAY(x) (0x2FFF0000u | (x))
+enum { SDL_LOG_CATEGORY_APPLICATION, SDL_LOG_CATEGORY_ERROR, SDL_LOG_CATEGORY_ASSERT, SDL_LOG_CATEGORY_SYSTEM,
+       SDL_LOG_CATEGORY_AUDIO, SDL_LOG_CATEGORY_VIDEO };
+void SDL_Log(const char *fmt, ...);
+void SDL_LogWarn(int category, const char *fmt, ...);
+SDL_DisplayID *SDL_GetDisplays(int *count);
+const char *SDL_GetDisplayName(SDL_DisplayID display);
+SDL_DisplayMode **SDL_GetFullscreenDisplayModes(SDL_DisplayID display, int *count);
+bool SDL_GetClosestFullscreenDisplayMode(SDL_DisplayID display, int w, int h, float refresh_rate,
+                                         bool include_high_density_modes, SDL_DisplayMode *closest);
+SDL_Window *SDL_GetMouseFocus(void);
+float SDL_GetWindowPixelDensity(SDL_Window *window);
+bool SDL_SetWindowFullscreen(SDL_Window *window, bool fullscreen);
+bool SDL_SetWindowFullscreenMode(SDL_Window *window, const SDL_DisplayMode *mode);
+bool SDL_SetWindowPosition(SDL_Window *window, int x, int y);
+bool SDL_SyncWindow(SDL_Window *window);
+bool SDL_StartTextInput(SDL_Window *window);
+bool SDL_StopTextInput(SDL_Window *window);
+typedef struct { const char *name, *pattern; } SDL_DialogFileFilter;
+typedef void (*SDL_DialogFileCallback)(void *userdata, const char *const *filelist, int filter);
+void SDL_ShowOpenFileDialog(SDL_DialogFileCallback callback, void *userdata, SDL_Window *window,
+                            const SDL_DialogFileFilter *filters, int nfilters, const char *default_location,
+                            bool allow_many);
+#ifdef __cplusplus
+}
+#endif
+

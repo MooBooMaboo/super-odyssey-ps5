@@ -551,7 +551,11 @@ bool menu_handle_event(const SDL_Event *e) {
         if (e->gbutton.button == SDL_GAMEPAD_BUTTON_START && (down || start_pad == pad)) start_pad = down ? pad : 0;
         if (down && !typing && !g_setup.load() &&
             ((!chord && back_pad && back_pad == start_pad) ||
-             (g_settings.menu_guide_button && e->gbutton.button == SDL_GAMEPAD_BUTTON_GUIDE))) {
+             (g_settings.menu_guide_button && e->gbutton.button == SDL_GAMEPAD_BUTTON_GUIDE)
+#ifdef __PROSPERO__
+             || e->gbutton.button == SDL_GAMEPAD_BUTTON_TOUCHPAD  // (the PS button is the system's; the game has no touchpad)
+#endif
+             )) {
             if (!g_quit_prompt.load()) set_open(!g_open.load());
             return true;
         }
@@ -3382,6 +3386,9 @@ extern "C" void menu_notice_close(void) {
 // Returns 1 confirmed (out = text, UTF-8), 0 cancelled.
 // `title`: what it asks for, or NULL for a name. The longest answer is the field itself: an online server's address is
 // allowed 50 characters, and a limit past 23 used to be taken for a broken one and became 8 (#288: "127.0.0.").
+#ifdef __PROSPERO__
+#define menu_keyboard_run menu_keyboard_run_overlay  // (the PS5's system keyboard instead: runtime/ps5/keyboard.c)
+#endif
 extern "C" int menu_keyboard_run(const char *title, const char *initial, int max_len, char *out, int cap) {
     extern void backend_represent(void);
     snprintf(g_kbd_text, sizeof g_kbd_text, "%s", initial ? initial : "");

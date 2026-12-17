@@ -23,15 +23,20 @@ prep_id=$(cat runtime/nvn/maxwell/translate.c runtime/nvn/maxwell/shader.h runti
     runtime/nvn/vulkan/known_programs.txt | tr -d '\015' | sha256sum | cut -c1-12)
 cflags="-O2 -g1 -Wall -Wno-unused-function -fno-strict-aliasing -fno-omit-frame-pointer -ffunction-sections \
 -fdata-sections -fexceptions -Iruntime -Iruntime/nvn -Iruntime/ps5/include -Ithird_party -I$deps/radv/include \
--I$deps/shaderc/include -I$deps/zstd/include -Ithird_party/vma -Ithird_party/smaa/Textures -Ibuild/ps5/inc \
+-I$deps/shaderc/include -I$deps/zstd/include -Ithird_party/vma -Ithird_party/smaa/Textures -Ibuild/ps5/inc -Iruntime/ui -Ithird_party/imgui -Ithird_party/imgui/backends \
 -isystem third_party/stb -march=x86-64-v3 -Wno-format -DPREP_ID=\"$prep_id\" -DTRANSLATOR_ID=\"$prep_id\""
 # The desktop runtime minus what has no PS5 counterpart: Discord, the updater, Streamline,
-# the ImGui overlay (runtime/ps5/odyssey_unavailable.c answers for it), XInput, Switch 2 controllers; movies (FFmpeg) come later. main_ps5.c is build-title.sh's source.
+# XInput, Switch 2 controllers; movies (FFmpeg) come later. main_ps5.c is build-title.sh's source.
 python3 ps5/tools/gen-vk-globals.py "$deps/radv/include/vulkan/vulkan_core.h" build/ps5/inc/vk_globals.c
-sources=$(ls build/ps5/inc/vk_globals.c runtime/ui/game_page.mm runtime/ui/i18n.mm runtime/*.c runtime/hle/*.c runtime/services/*.c runtime/nvn/*.c runtime/nvn/maxwell/*.c \
-    runtime/nvn/vulkan/*.c runtime/nvn/vulkan/*.cpp runtime/ps5/*.c runtime/ps5/*.cpp runtime/ps5/*.S runtime/platform/ps5.c \
+# The overlay menu: runtime/ui's in-game pages (not the desktop's setup / preparation windows) and Dear ImGui with its
+# Vulkan backend (runtime/nvn/vulkan/imgui_glue.cpp on the renderer's device)
+sources=$(ls build/ps5/inc/vk_globals.c runtime/ui/game_page.mm runtime/ui/i18n.mm runtime/ui/menu.mm \
+    runtime/ui/option_rows.mm runtime/ui/controls_ui.mm runtime/ui/osk.mm runtime/ui/backdrop.mm runtime/ui/steam_shortcut.mm \
+    third_party/imgui/imgui.cpp third_party/imgui/imgui_draw.cpp third_party/imgui/imgui_tables.cpp \
+    third_party/imgui/imgui_widgets.cpp third_party/imgui/backends/imgui_impl_vulkan.cpp runtime/*.c runtime/hle/*.c runtime/services/*.c runtime/nvn/*.c runtime/nvn/maxwell/*.c \
+    runtime/nvn/vulkan/*.c runtime/nvn/vulkan/*.cpp runtime/ps5/*.c runtime/ps5/*.S runtime/platform/ps5.c \
     tools/gamelib_entry.c 2>/dev/null |
-    grep -vE 'discord\.c|switch2_win\.c|switch2\.c|xinput_fallback\.c|updater\.c|sl_glue\.cpp|imgui_glue\.cpp|hle/movie\.c')
+    grep -vE 'discord\.c|switch2_win\.c|switch2\.c|xinput_fallback\.c|updater\.c|sl_glue\.cpp|hle/movie\.c')
 export cflags out root
 one() {
     f=$1; o="$out/obj/${f//\//_}.o"
@@ -54,5 +59,8 @@ export PS5_LINK_INPUTS="--gc-sections -z nostart-stop-gc --wrap=ps5_heap_malloc 
 --wrap=rmdir --wrap=realpath --wrap=ps5_getcwd --wrap=ps5_opendir --wrap=ps5_access --whole-archive $out/libodyssey-rt.a --no-whole-archive \
 --start-group $gamecode $deps/shaderc/lib/libshaderc_combined.a $deps/zstd/lib/libzstd.a --end-group"
 bash ps5/tools/build-title.sh odyssey runtime/platform/main_ps5.c
-# the system font substitute (runtime/hle/pl.c, nvn/kbprompts.c: rt_resource beside the eboot); Apache-2.0
-cp third_party/imgui/misc/fonts/Roboto-Medium.ttf ps5/dist/odyssey/PPSA90310/
+# Beside the eboot, as the desktop release beside its exe (rt_resource): the system font substitute (runtime/hle/pl.c,
+# nvn/kbprompts.c, the menu; Apache-2.0) and the renderer's shader data - which shaders the game draws, their variants
+# and fills, the preparation's index and pipeline seed (nvn/vulkan/exec.c, device.c)
+cp third_party/imgui/misc/fonts/Roboto-Medium.ttf runtime/nvn/vulkan/known_programs.txt data/pipeline-seed.bin.zst \
+    data/shader-variants.bin data/shader-fills.bin data/prep-index.bin ps5/dist/odyssey/PPSA90310/

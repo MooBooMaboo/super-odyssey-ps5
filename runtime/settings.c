@@ -163,6 +163,12 @@ int vk_first_start_gpu_type(void);  // (nvn/vulkan/device.c: the type of the car
 static void settings_low_end(bool note) {
 #ifdef __APPLE__
     (void)note;
+#elif defined(__PROSPERO__)
+    // The PS5's GPU is an APU's (RADV: integrated) with 16 GB shared: not a low-end PC. 1440p internal on its 4K output,
+    // and Memory use Normal - a stage's shaders built as it loads, not at their first draw (the stutters Low gives)
+    (void)note;
+    g_settings.res_mode = RES_1440, g_settings.memory = MEMORY_NORMAL;
+    LOG("[settings] PS5: internal resolution 1440p, Memory use Normal\n");
 #else
     if (plat_is_steam_deck()) return;
     const char *e = getenv("ODYSSEY_LOW_END");

@@ -65,7 +65,8 @@ static void on_ime_event(void *arg, const void *event) {
     }
 }
 
-int menu_keyboard_run(const char *initial, int max_len, char *out, int cap) {
+int menu_keyboard_run(const char *title, const char *initial, int max_len, char *out, int cap) {
+    (void)title;  // shortcut: the system dialog shows no title of ours; pass it as the IME title if players need the prompt
     if (!out || cap <= 0) return 0;
     int32_t user = -1;
     int rc = sceUserServiceGetInitialUser(&user);
