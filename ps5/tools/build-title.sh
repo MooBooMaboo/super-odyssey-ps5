@@ -21,7 +21,7 @@ tooling="$root/ps5/tooling"
 native="$tooling/native"
 cc() { PS5_PAYLOAD_SDK="$sdk" sh "$tooling/prospero-clang18" "$@"; }
 
-param="$root/ps5/sce_sys/param.json"
+param="${PS5_PARAM:-$root/ps5/sce_sys/param.json}"  # (PS5_PARAM: a test title's own metadata)
 title_id=$(python3 - "$param" <<'PY'
 import json, re, sys
 value = json.load(open(sys.argv[1], encoding="utf-8"))
@@ -132,7 +132,8 @@ python3 "$root/ps5/tools/check-title-imports.py" "$build/llvm-pie.elf" \
 rm -rf -- "$app"
 mkdir -p "$app/sce_sys" "$app/sce_module"
 "$tool" self --sign --in "$build/eboot.elf" --out "$app/eboot.bin" --magic 0x1D3D154F
-cp "$param" "$root/ps5/sce_sys/icon0.png" "$app/sce_sys/"
+cp "$param" "$app/sce_sys/param.json"
+cp "$root/ps5/sce_sys/icon0.png" "$app/sce_sys/"
 for asset in pic0.dds pic1.dds background-source.png; do
     if [[ -f "$root/ps5/sce_sys/$asset" ]]; then
         cp "$root/ps5/sce_sys/$asset" "$app/sce_sys/"
