@@ -361,6 +361,220 @@ struct Discovery {
         jump_cache.emplace(key, r);
         return r;
     }
+    // ---- Odyssey's jump tables (tools/gen.py Module.jump_table / _jump_table_fallthrough / _jump_table_taken /
+    // _emulate_table / computed_target), in its order and windows, with Unicorn's single steps following branches.
+    // The interpreter's registers persist between tables as gen.py's emulator's do (prepare() resets x0-x28 and sp).
+    bool ody_step(U &pc)  // one instruction at pc, then pc is the next one (a branch is taken as the CPU would)
+    {
+        uint32_t w = uint32_t(word(pc));
+        auto x = [&](unsigned r) { return r == 31 ? U(0) : interp.get_reg(r); };
+        auto cond = [&](unsigned c) {
+            unsigned f = interp.nzcv();
+            bool N = f & 8, Z = f & 4, C = f & 2, V = f & 1, r;
+            switch (c >> 1) {
+            case 0: r = Z; break;
+            case 1: r = C; break;
+            case 2: r = N; break;
+            case 3: r = V; break;
+            case 4: r = C && !Z; break;
+            case 5: r = N == V; break;
+            case 6: r = N == V && !Z; break;
+            default: return true;
+            }
+            return (c & 1) && c != 15 ? !r : r;
+        };
+        if ((w & 0x7C000000) == 0x14000000) {  // B, BL
+            if (w & 0x80000000)
+                interp.set_reg(30, pc + 4);
+            pc += U(lift_imm::sext(w & 0x3ffffff, 26) * 4);
+            return true;
+        }
+        if ((w & 0xFF000010) == 0x54000000) {  // B.cond
+            pc = cond(w & 15) ? pc + U(lift_imm::sext((w >> 5) & 0x7ffff, 19) * 4) : pc + 4;
+            return true;
+        }
+        if ((w & 0x7E000000) == 0x34000000) {  // CBZ, CBNZ
+            U v = x(w & 31);
+            if (!(w >> 31))
+                v &= 0xffffffffu;
+            pc = (v == 0) != bool((w >> 24) & 1) ? pc + U(lift_imm::sext((w >> 5) & 0x7ffff, 19) * 4) : pc + 4;
+            return true;
+        }
+        if ((w & 0x7E000000) == 0x36000000) {  // TBZ, TBNZ
+            unsigned bit = ((w >> 31) << 5) | ((w >> 19) & 31);
+            bool set = (x(w & 31) >> bit) & 1;
+            pc = set == bool((w >> 24) & 1) ? pc + U(lift_imm::sext((w >> 5) & 0x3fff, 14) * 4) : pc + 4;
+            return true;
+        }
+        uint32_t k = w & 0xFFFFFC1F;
+        if (k == 0xD61F0000 || k == 0xD63F0000 || k == 0xD65F0000) {  // BR, BLR, RET
+            U t = x((w >> 5) & 31);
+            if (k == 0xD63F0000)
+                interp.set_reg(30, pc + 4);
+            pc = t;
+            return true;
+        }
+        if (!interp.step(pc))
+            return false;
+        pc += 4;
+        return true;
+    }
+    bool ody_step_to(U from, U to)  // gen.py step_to: at most 64 single steps
+    {
+        U pc = from;
+        for (int i = 0; i < 64; i++) {
+            if (pc == to)
+                return true;
+            if (!in_text(pc) || !ody_step(pc))
+                return false;
+        }
+        return false;
+    }
+    void ody_replay(U entry, U start)  // ADR/ADRP/ADD (imm) between the entry and the window: the table's address
+    {
+        for (U a = entry; a < start; a += 4) {
+            uint32_t w = uint32_t(word(a));
+            if ((w & 0x1F000000) == 0x10000000 || (w & 0xFF800000) == 0x91000000)
+                if (!interp.step(a))
+                    throw std::runtime_error("replay");
+        }
+    }
+    void ody_set_index(const std::vector<unsigned> &regs, U i)
+    {
+        for (unsigned r : regs)
+            interp.set_reg(r < 29 ? r : 29, i);  // (gen.py _set_index: X29 for r >= 29)
+    }
+    U ody_target(unsigned rn) { return interp.get_reg(rn < 29 ? rn : rn == 29 ? 29 : 30); }
+    bool ody_kind_is(U a, std::initializer_list<Decoded::Kind> kinds)
+    {
+        auto k = lift(a).kind;
+        for (auto x : kinds)
+            if (k == x)
+                return true;
+        return false;
+    }
+    std::optional<std::vector<U>> ody_fallthrough(U br, U entry, U end)
+    {
+        unsigned rn = (word(br) >> 5) & 31;
+        std::optional<U> guard, cmp;
+        for (U a = br - 4; a >= entry && br - a <= 64; a -= 4) {
+            uint32_t w = uint32_t(word(a));
+            if ((w & 0xFF000010) == 0x54000000 && ((w & 15) == 8 || (w & 15) == 2)) {
+                guard = a;
+                break;
+            }
+            if (ody_kind_is(a, {Decoded::b, Decoded::bl, Decoded::blr, Decoded::br, Decoded::ret, Decoded::trap}))
+                return {};
+            if (a < entry + 4)
+                break;
+        }
+        if (!guard)
+            return {};
+        for (U a = *guard - 4; a >= entry && *guard - a <= 32; a -= 4) {
+            if ((word(a) & 0x7F80001F) == 0x7100001F) {
+                cmp = a;
+                break;
+            }
+            if (lift(a).kind != Decoded::op)
+                return {};
+            if (a < entry + 4)
+                break;
+        }
+        if (!cmp)
+            return {};
+        uint32_t w = uint32_t(word(*cmp));
+        if ((w >> 22) & 1)
+            return {};
+        long limit = (w >> 10) & 4095, count = (word(*guard) & 15) == 8 ? limit + 1 : limit;
+        if (count <= 0 || count > 4096)
+            return {};
+        U start = *cmp;
+        while (start >= entry + 4 && *cmp - (start - 4) <= 48 && lift(start - 4).kind == Decoded::op)
+            start -= 4;
+        auto regs = index_regs(start, *cmp, (w >> 5) & 31);
+        std::vector<U> targets;
+        try {
+            interp.prepare();
+            ody_replay(entry, start);
+            if (!ody_step_to(start, *cmp))
+                return {};
+            auto snap = interp.context();
+            for (long i = 0; i < count; i++) {
+                if (i) {  // (gen.py restores x0-x30 and sp only)
+                    auto now = interp.context();
+                    now.x = snap.x;
+                    now.sp = snap.sp;
+                    interp.restore(now);
+                }
+                ody_set_index(regs, U(i));
+                if (!ody_step_to(*cmp, br))
+                    return {};
+                U t = ody_target(rn);
+                if (t < entry || t >= end || (t & 3))
+                    return {};
+                targets.push_back(t);
+            }
+        } catch (const std::runtime_error &) {
+            return {};
+        }
+        std::sort(targets.begin(), targets.end());
+        targets.erase(std::unique(targets.begin(), targets.end()), targets.end());
+        return targets;
+    }
+    std::optional<std::vector<U>> ody_taken(U br, U entry, U end)
+    {
+        unsigned rn = (word(br) >> 5) & 31;
+        U s = br;
+        while (s >= entry + 4 && br - (s - 4) <= 48 && lift(s - 4).kind == Decoded::op)
+            s -= 4;
+        for (U g = entry; g < end; g += 4) {
+            uint32_t w = uint32_t(word(g));
+            if ((w & 0xFF000010) != 0x54000000 || ((w & 15) != 9 && (w & 15) != 3))
+                continue;
+            if (g + U(lift_imm::sext((w >> 5) & 0x7ffff, 19) * 4) != s)
+                continue;
+            uint32_t cw = g >= entry + 4 ? uint32_t(word(g - 4)) : 0;
+            if ((cw & 0x7F80001F) != 0x7100001F || ((cw >> 22) & 1))
+                continue;
+            long limit = (cw >> 10) & 4095, count = (w & 15) == 9 ? limit + 1 : limit;
+            if (count <= 0 || count > 4096)
+                continue;
+            std::vector<U> targets;  // gen.py _emulate_table (set_at = start)
+            try {
+                for (long i = 0; i < count; i++) {
+                    interp.prepare();
+                    ody_replay(entry, s);
+                    ody_set_index({(cw >> 5) & 31}, U(i));
+                    if (!ody_step_to(s, br))
+                        return {};
+                    U t = ody_target(rn);
+                    if (t < entry || t >= end || (t & 3))
+                        return {};
+                    targets.push_back(t);
+                }
+            } catch (const std::runtime_error &) {
+                return {};
+            }
+            std::sort(targets.begin(), targets.end());
+            targets.erase(std::unique(targets.begin(), targets.end()), targets.end());
+            return targets;
+        }
+        return {};
+    }
+    bool ody_computed(U br, U entry)  // gen.py computed_target: the br register's last writer by its Rd field
+    {
+        unsigned rn = (word(br) >> 5) & 31;
+        for (U a = br - 4; a >= entry && br - a <= 64; a -= 4) {
+            uint32_t w = uint32_t(word(a));
+            if (lift(a).kind != Decoded::op)
+                return false;
+            if ((w & 31) == rn)
+                return (w & 0x1F000000) == 0x0B000000 || (w & 0x9F000000) == 0x10000000;
+            if (a < entry + 4)
+                break;
+        }
+        return false;
+    }
     Scan scan(U entry, U end) {
         Scan result;
         result.labels.insert(entry);
@@ -380,13 +594,14 @@ struct Discovery {
                     result.ext.insert(ins.target);
                 }
             } else if (k == Decoded::br) {
-                auto jt = table(a, entry, end);
+                auto jt = ody_fallthrough(a, entry, end);
+                if (!jt)
+                    jt = ody_taken(a, entry, end);
                 if (jt && !jt->empty()) {
                     result.tables[a] = *jt;
-                    for (U t : *jt) {
-                        (t >= entry && t < end ? result.labels : result.ext).insert(t);
-                    }
-                } else if (computed(a, fde(a).value_or(std::pair<U, U>{entry, end}).first)) {
+                    for (U t : *jt)
+                        result.labels.insert(t);  // (all inside [entry, end): ody_* return none otherwise)
+                } else if (ody_computed(a, entry)) {
                     result.all.insert(a);
                 }
             }

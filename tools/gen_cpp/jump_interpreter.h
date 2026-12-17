@@ -96,8 +96,11 @@ class JumpInterpreter {
         if (addr >= base && addr - base < image.size()) {
             return image[addr - base];
         }
+        if (!scratch(addr))  // (Odyssey's tools/gen.py: Unicorn maps the image and a scratch MB only)
+            throw std::runtime_error("unmapped read");
         return 0;
     }
+    bool scratch(U a) const { return a >= 0x7300000000ULL && a < 0x7300100000ULL; }
     U load(U addr, unsigned bytes) const {
         U v = 0;
         for (unsigned i = 0; i < bytes; i++) {
@@ -108,6 +111,8 @@ class JumpInterpreter {
     void store(U addr, U val, unsigned bytes) {
         for (unsigned i = 0; i < bytes; i++) {
             U a = addr + i, page = a & ~U(4095);
+            if (!(a >= base && a - base < image.size()) && !scratch(a))
+                throw std::runtime_error("unmapped write");
             auto [it, inserted] = pages.try_emplace(page);
             if (inserted) {
                 for (unsigned j = 0; j < 4096; j++) {
@@ -256,6 +261,7 @@ public:
     void restore(const Context &s) {
         state = s;
     }
+    unsigned nzcv() const { return state.nzcv; }  // (Odyssey: B.cond in gen.py's single steps)
     void set_reg(unsigned r, U v) {
         if (r < 31) {
             state.x[r] = v;
