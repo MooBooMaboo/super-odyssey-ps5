@@ -49,6 +49,8 @@ export PS5_RADV_ARCHIVE="$deps/radv/libvulkan_radeon.ps5.a"
 export PS5_CFLAGS="$cflags"
 # (--whole-archive: the runtime's RT_ON_RESET hooks and HLE tables are reached only through their sections)
 export PS5_LINK_INPUTS="--gc-sections -z nostart-stop-gc --wrap=ps5_heap_malloc --wrap=ps5_heap_calloc \
---wrap=ps5_heap_memalign --wrap=ps5_heap_free --whole-archive $out/libodyssey-rt.a --no-whole-archive \
+--wrap=ps5_heap_memalign --wrap=ps5_heap_free \
+--wrap=chdir --wrap=fopen --wrap=open --wrap=stat --wrap=lstat --wrap=mkdir --wrap=rename --wrap=remove --wrap=unlink \
+--wrap=rmdir --wrap=realpath --wrap=ps5_getcwd --wrap=ps5_opendir --wrap=ps5_access --whole-archive $out/libodyssey-rt.a --no-whole-archive \
 --start-group $gamecode $deps/shaderc/lib/libshaderc_combined.a $deps/zstd/lib/libzstd.a --end-group"
 bash ps5/tools/build-title.sh odyssey runtime/platform/main_ps5.c

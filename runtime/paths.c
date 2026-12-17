@@ -82,6 +82,10 @@ void rt_fail(const char *msg) {
 #else
     SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, RT_APP_NAME, msg, NULL);
 #endif
+#ifdef __PROSPERO__
+    extern void ps5_exit_title(void);  // (a title's exit(): SIGSYS)
+    ps5_exit_title();
+#endif
     exit(1);
 }
 

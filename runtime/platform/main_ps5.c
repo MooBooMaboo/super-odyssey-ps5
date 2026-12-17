@@ -48,7 +48,12 @@ int main(void) {
     setenv("ODYSSEY_DATA_ROOT", DATA_ROOT, 0);
     setenv("ODYSSEY_NO_CONFIG", "1", 1);  // (no configuration page: the settings file in the data root)
     plat_init();
-    rt_paths_init();  // (the data root becomes the working directory)
+    rt_paths_init();  // (the data root becomes the working directory: runtime/ps5/vcwd.c)
+    extern int vcwd_self_test(void);
+    if (vcwd_self_test()) {
+        fprintf(stderr, "FATAL: relative paths don't reach %s (runtime/ps5/vcwd.c)\n", DATA_ROOT);
+        ps5_exit_title();
+    }
     struct stat st;
     if (stat("extracted/exefs/main", &st) || stat("extracted/romfs.bin", &st)) {
         fprintf(stderr, "FATAL: game files missing: copy extracted/exefs/ and extracted/romfs.bin to %s\n", DATA_ROOT);
