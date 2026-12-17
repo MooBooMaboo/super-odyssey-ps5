@@ -54,3 +54,5 @@ export PS5_LINK_INPUTS="--gc-sections -z nostart-stop-gc --wrap=ps5_heap_malloc 
 --wrap=rmdir --wrap=realpath --wrap=ps5_getcwd --wrap=ps5_opendir --wrap=ps5_access --whole-archive $out/libodyssey-rt.a --no-whole-archive \
 --start-group $gamecode $deps/shaderc/lib/libshaderc_combined.a $deps/zstd/lib/libzstd.a --end-group"
 bash ps5/tools/build-title.sh odyssey runtime/platform/main_ps5.c
+# the system font substitute (runtime/hle/pl.c, nvn/kbprompts.c: rt_resource beside the eboot); Apache-2.0
+cp third_party/imgui/misc/fonts/Roboto-Medium.ttf ps5/dist/odyssey/PPSA90310/
