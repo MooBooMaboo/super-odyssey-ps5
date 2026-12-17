@@ -1,0 +1,32 @@
+Third-party notices: Super Odyssey on PS5 (title PPSA90310)
+
+The PS5 title is built by ps5/tools/build-odyssey.sh. It links the components below. Each keeps its own licence;
+the full texts are the files named in the last column, in this folder. No Nintendo game code, game files or keys are
+part of this source tree or of any release: players supply their own.
+
+Component | version / source | licence | notice file
+Super Odyssey PC Recomp | https://github.com/Simon3Sarkis/super-odyssey-pc-recomp | MIT | ../../../LICENSE
+  (and what it builds on: Power Moon Recomp, LAS Recomp https://github.com/peiikai/LASRecomp, and the projects
+  credited in README.md, each MIT unless noted there)
+Savage Wind Recomp PS5 port (build tooling, PS5 host layer, SDL shim, title packaging)
+  | https://github.com/bizkut/SavageWindRecomp | MIT upstream code, GPL-3.0-or-later for the PS5 code | SAVAGE-WIND.txt, ../../LICENSE-GPL-3.0.txt
+PS5 payload SDK (fork used by the Savage Wind PS5 port) | https://github.com/bizkut/ps5-forever-sdk @ fdb2763789a5;
+  upstream https://github.com/ps5-payload-dev/sdk | GPL-3.0-or-later for the fork; other parts per file | PS5-PAYLOAD-SDK.txt
+SDK libc++, libc++abi, libunwind | LLVM 18.1.8 https://github.com/llvm/llvm-project | Apache-2.0 with LLVM exception | LLVM.txt
+Mesa RADV (Vulkan driver, PS5 build) | https://github.com/bizkut/ps5-forever-mesa (based on https://github.com/mihawk-99/PS5_Mesa)
+  | MIT and per-file terms | MESA.txt, MESA-LINUX-SYSCALL.txt
+zlib (inside RADV) | https://zlib.net | zlib | ZLIB.txt
+FFmpeg 9.0.2 (libavformat, libavcodec, libswscale, libavutil) | https://ffmpeg.org/releases/ffmpeg-9.0.2.tar.xz
+  | LGPL-3.0-or-later, built with --enable-version3, no GPL or nonfree parts, by ps5/tools/setup-ffmpeg.sh | FFMPEG-LGPL3.txt
+shaderc | https://github.com/google/shaderc | Apache-2.0 | SHADERC.txt
+glslang | https://github.com/KhronosGroup/glslang | BSD/MIT and terms in notice | GLSLANG.txt
+SPIRV-Tools, SPIRV-Headers | https://github.com/KhronosGroup | Apache-2.0, MIT | SPIRV-TOOLS.txt, SPIRV-HEADERS.txt
+Zstandard 1.5.6 | https://github.com/facebook/zstd | BSD-3-Clause (dual-licensed with GPL-2.0) | https://github.com/facebook/zstd/blob/v1.5.6/LICENSE
+Dear ImGui | https://github.com/ocornut/imgui (vendored in third_party/imgui) | MIT | IMGUI.txt
+Vulkan Memory Allocator | https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator | MIT | VMA.txt
+stb_image, stb_image_write | https://github.com/nothings/stb | MIT or public domain | STB-IMAGE.txt, STB-IMAGE-WRITE.txt
+SMAA | https://github.com/iryoku/smaa | MIT | SMAA.txt
+Roboto (font asset, beside the eboot) | https://github.com/googlefonts/roboto | Apache-2.0 | ROBOTO.txt
+
+The PS5 title as a whole, which combines the MIT runtime with GPL-3.0-or-later PS5 code, is distributed under
+GPL-3.0-or-later; its complete source is this repository.

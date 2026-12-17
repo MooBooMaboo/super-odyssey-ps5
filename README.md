@@ -1,3 +1,7 @@
+> [!NOTE]
+> **This fork adds a native PS5 port** (homebrew title PPSA90310), built on the Savage Wind PS5 port. See
+> [README-PS5.md](README-PS5.md) for its status, how to build it and its credits.
+
 <p align="center"><img src="docs/banner.svg" alt="Super Odyssey PC Recomp" width="100%"></p>
 
 <p align="center">
