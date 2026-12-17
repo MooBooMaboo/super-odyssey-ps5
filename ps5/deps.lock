@@ -1,0 +1,32 @@
+# Savage Wind PS5: pinned inputs (docs/PS5-PORT-PLAN.md). Consumed read-only; ps5/tools/*.sh refuse a mismatch.
+# name                path (relative to the repository root)          revision
+payload-sdk           ../forever/PS5_PayloadSDK                        fdb2763789a50a4fcc9a98dcae13f5e336c6a1ee
+payload-sdk-release   ../forever/.downloads/ps5-payload-sdk.zip        sha256:8cfbc7cd5811e719eb4f0c47eea668d3dc7b40bc8ab11c4a5031d40c23ec02da
+title-tooling         ../PS5_vkQuake (tooling/, copied to ps5/tooling) 3de45e5099758a0247b39b0510da89d2f7331637
+opensans-revision     googlefonts/opensans                            bd7e37632246368c60fdcbd374dbf9bad11969b6
+opensans-font         fonts/variable/OpenSans[wdth,wght].ttf           sha256:36643644f318a812aab2d2ed3bb98f8cf0872527f835fe9398d95fe6b9adb878
+nstool2              ../nstool2                                      7e0a49b61ae98b730900709e3ac5ba1945c1906e
+radv-mesa             bizkut/ps5-forever-mesa                       f10c4bac9b71c45a4c794ecc3c227eb6f6a56361
+radv-recipe           bizkut/ps5-forever                            a5f0b29e31153afa13d6462481fb651cfaac650a
+radv-vulkan           bizkut/ps5-forever-vulkan                     2cf759774168c9f99e9af1b1d87934fb98d8229e
+radv-archive          .deps/ps5/radv/libvulkan_radeon.ps5.a           sha256:0513f789edf6702f5ae092e78d67c8baf526bc611bfb6edb5611992244180816
+radv-headers          .deps/ps5/radv/include                          sha256:8c682b9101d6c1b229db184822411dfeaf54079d694d993f1fbd3a5896e299a7
+# Built from the pinned Mesa revision and Forever patches 0001–0003 with normalized debug paths.
+zlib-source           https://zlib.net/zlib-1.3.2.tar.gz              sha256:bb329a0a2cd0274d05519d61c667c062e06990d72e125ee2dfa8de64f0119d16
+ffmpeg-source         https://ffmpeg.org/releases/ffmpeg-7.0.1.tar.xz  sha256:bce9eeb0f17ef8982390b1f37711a61b4290dc8c2a0c1a37b5857e85bfb0e4ff
+# FFmpeg is built from the unpatched upstream archive by ps5/tools/setup-ffmpeg.sh using the pinned SDK.
+# External FFmpeg integrations and network protocols are disabled; the title reads local movie files.
+freetype-source       https://download.savannah.gnu.org/releases/freetype/freetype-2.13.2.tar.xz
+freetype-sha256       12991c4e55c506dd7f9b765933e62fd2be2e06d421505d7950a132e4f1bb484d
+# FreeType uses its bundled zlib, without external zlib, bzip2, libpng, harfbuzz or brotli.
+mihawkgen             ../PS5_MihawkGen (framegen/, git archive)        c57232a9f16bcb6df5fe07c9bb631518f2b1cc0e
+mihawkgen-network     framegen/models/network.fgw of that revision     sha256:31ecc7d69af1e9defd62b9abad71bc3430cd8a0a4d2f4eafcabaafa48c34bf6b
+# ^ M7 frame generation (runtime/nvn/vulkan/mihawk.cpp, plan D7/D10): GPL-3.0-or-later, linked into the PS5 title only;
+#   ps5/tools/build-game.sh exports the revision into .deps/ps5/mihawkgen and refuses another one or other weights.
+# User-generated UI pack upscaler: Real-ESRGAN v0.2.5.0 Ubuntu 20220424 binary and models (code BSD-3, model BSD-3).
+realesrgan-ubuntu     realesrgan-ncnn-vulkan-20220424-ubuntu.zip       sha256:e5aa6eb131234b87c0c51f82b89390f5e3e642b7b70f2b9bbe95b6a285a40c96
+realesrgan-windows    realesrgan-ncnn-vulkan-20220424-windows.zip      sha256:abc02804e17982a3be33675e4d471e91ea374e65b70167abc09e31acb412802d
+# ncnn submodule of Real-ESRGAN-ncnn-vulkan release-day source 37026f49824c5cf84062e7c6a5dd71445dcf610f (BSD-3).
+ncnn                  Tencent/ncnn (source tarball)                    6125c9f47cd14b589de0521350668cf9d3d37e3c sha256:8c5111052ec0e315bd4c3adcb42b704064dd8bd0e77f81c261e7aed2e39e0cd6
+realesr-animevideov3  models/realesr-animevideov3-x4.bin               sha256:548a36f9c3f4ab8da56cd3b13badf23968bee207b396dad14d04b830e5f2ab2d
+bc7enc-rdo            richgel999/bc7enc_rdo (MIT; source tarball)     b9438627eef73a1157e84201b6fa6eb2ffd6d9f0 sha256:bbb33d1dbb6178a3a2c044956c3cc0b8ea9fc2f2903824379dd86f87d53b64c6
