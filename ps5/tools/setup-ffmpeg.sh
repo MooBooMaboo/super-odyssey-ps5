@@ -10,7 +10,7 @@ export PS5_PAYLOAD_SDK="$sdk"
 read -r url pin < <(awk '$1 == "ffmpeg-source" { print $2, $3 }' "$lock")
 [[ -n $url && $pin == sha256:* ]] || { echo 'missing FFmpeg source pin' >&2; exit 2; }
 cache="$root/.deps/ps5"
-archive="$cache/downloads/ffmpeg-7.0.1.tar.xz"
+archive="$cache/downloads/ffmpeg-9.0.2.tar.xz"
 prefix="$cache/ffmpeg"
 build="$cache/ffmpeg-build"
 mkdir -p "$cache"
@@ -37,11 +37,13 @@ if [[ ! -f $prefix/.build-key || $(<"$prefix/.build-key") != "$key" ]]; then
             --strip="$sdk/bin/prospero-strip" --ar="$sdk/bin/prospero-ar" --ranlib="$sdk/bin/prospero-ranlib" \
             --enable-static --disable-shared --enable-version3 --disable-autodetect --disable-network \
             --disable-programs --disable-doc --disable-debug --disable-avdevice --disable-avfilter \
-            --disable-postproc >&2
+            --disable-swresample --disable-everything --enable-protocol=file --enable-demuxer=matroska,mov \
+            --enable-decoder=vp9,vp8,vorbis,opus,h264,aac --enable-parser=vp9,vp8,vorbis,opus,h264,aac \
+            --enable-swscale --disable-x86asm >&2
         make -j"${PS5_FFMPEG_JOBS:-4}" >&2
         make install >&2
     )
     printf '%s\n' "$key" > "$prefix/.build-key"
 fi
 printf '%s\n' "$prefix" "$prefix/lib/libavformat.a" "$prefix/lib/libavcodec.a" \
-    "$prefix/lib/libswscale.a" "$prefix/lib/libswresample.a" "$prefix/lib/libavutil.a"
+    "$prefix/lib/libswscale.a" "$prefix/lib/libavutil.a"

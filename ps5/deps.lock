@@ -13,7 +13,7 @@ radv-archive          .deps/ps5/radv/libvulkan_radeon.ps5.a           sha256:051
 radv-headers          .deps/ps5/radv/include                          sha256:8c682b9101d6c1b229db184822411dfeaf54079d694d993f1fbd3a5896e299a7
 # Built from the pinned Mesa revision and Forever patches 0001–0003 with normalized debug paths.
 zlib-source           https://zlib.net/zlib-1.3.2.tar.gz              sha256:bb329a0a2cd0274d05519d61c667c062e06990d72e125ee2dfa8de64f0119d16
-ffmpeg-source         https://ffmpeg.org/releases/ffmpeg-7.0.1.tar.xz  sha256:bce9eeb0f17ef8982390b1f37711a61b4290dc8c2a0c1a37b5857e85bfb0e4ff
+ffmpeg-source         https://ffmpeg.org/releases/ffmpeg-9.0.2.tar.xz  sha256:8c3850283eb25fa026482078a04051e0be17347b09ef81a0849bec15a96e002e
 # FFmpeg is built from the unpatched upstream archive by ps5/tools/setup-ffmpeg.sh using the pinned SDK.
 # External FFmpeg integrations and network protocols are disabled; the title reads local movie files.
 freetype-source       https://download.savannah.gnu.org/releases/freetype/freetype-2.13.2.tar.xz

@@ -30,6 +30,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <SDL3/SDL.h>
 #include <stddef.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -390,6 +391,10 @@ static void pad_publish(const PadRecord *r) {
     if (log_signature() != before && log_allowed()) log_state();
 }
 
+
+void kernel_dump_threads(void);
+static void *thread_dump_main(void *arg) { (void)arg; kernel_dump_threads(); return NULL; }
+
 static void pad_read(void) {
     PadRecord rec[PAD_RECORDS];
     int32_t n = scePadRead(g_pad.handle, rec, PAD_RECORDS);
@@ -421,6 +426,16 @@ static void pad_read(void) {
         g_pad.last_ts_us = r->timestamp_us;
     }
     if (newest) pad_publish(newest), g_pad.newest = *newest;
+    // Both sticks clicked (L3 + R3): every guest thread's wait state and call chain into the log (kernel.c
+    // kernel_dump_threads), off this thread - for a hang where the game keeps presenting (an endless loading screen).
+    static bool chord;
+    bool now = newest && (newest->buttons & (PAD_L3 | PAD_R3)) == (PAD_L3 | PAD_R3);
+    if (now && !chord) {
+        pthread_t th;
+        LOG("[input] L3 + R3: thread dump\n");
+        if (!pthread_create(&th, NULL, thread_dump_main, NULL)) pthread_detach(th);
+    }
+    chord = now;
 }
 
 // ---- keyboards and mice
