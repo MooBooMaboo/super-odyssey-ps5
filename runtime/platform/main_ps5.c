@@ -15,6 +15,7 @@
 #include <unistd.h>
 
 #include "../kernel.h"
+#include "../nxpkg.h"
 #include "../paths.h"
 #include "../platform.h"
 #include "../rt.h"
@@ -66,6 +67,17 @@ int main(void) {
     ps5_log_init(false);
     kernel_memory_layout_init(false);  // (extended memory: the window can't grow on the PS5, platform/ps5.c)
     if (!SDL_InitSubSystem(SDL_INIT_AUDIO)) LOG("[audio] AudioOut init failed: %s\n", SDL_GetError());
+    // The game's videos (hle/movie.c: the help videos, the world map) are read as loose files, as the desktop
+    // installer leaves them: unpacked from romfs.bin once, into a temporary folder renamed when complete
+    if (stat("extracted/romfs/MovieData", &st)) {
+        char why[256] = "";
+        uint64_t t0 = plat_now_ns();
+        mkdir("extracted/romfs", 0755);
+        bool ok = romfs_image_extract_dir("extracted/romfs.bin", "MovieData", "extracted/romfs/MovieData.part", why, sizeof why) &&
+                  rename("extracted/romfs/MovieData.part", "extracted/romfs/MovieData") == 0;
+        LOG("[ps5] the game's videos %s (%.1f s)%s%s\n", ok ? "unpacked from romfs.bin" : "not unpacked",
+            (plat_now_ns() - t0) / 1e9, ok ? "" : ": ", ok ? "" : why);
+    }
     rt_main_boot("extracted");
     int reboot = ui_run();  // (window loop; returns when a restart is asked for)
     LOG("[ps5] %s requested: no in-place restart on the PS5, the title closes (start it again)\n",
