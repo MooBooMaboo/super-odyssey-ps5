@@ -27,6 +27,9 @@ void kbprompts_note_device(bool keyboard);
 bool kbprompts_on_keyboard(void);  // the device used last is the keyboard / mouse
 // Separate glyph cells for Cappy's tutorial text, in the same font texture.
 uint16_t kbprompts_cappy_code(uint16_t code);
+// A line of text (w x h grey levels, 0..255, centred; free() it), its capitals cap pixels tall, shrunk to fit w: the PS5's
+// first start screen (nvn/vulkan/device.c vk_present_progress)
+uint8_t *kbprompts_text_line(const char *s, int cap, int w, int h);
 bool kbprompts_cappy_glyph(uint32_t code, uint32_t *original, uint16_t *source, uint16_t *index);
 
 #ifdef __cplusplus

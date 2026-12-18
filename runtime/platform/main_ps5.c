@@ -11,6 +11,9 @@
 #include <SDL3/SDL.h>
 #include <dirent.h>
 #include <errno.h>
+#include <math.h>
+#include <pthread.h>
+#include <stdatomic.h>
 #include <strings.h>
 #include <stdarg.h>
 #include <stdbool.h>
@@ -40,7 +43,7 @@ void ps5_exit_title(void) {
     for (;;) sleep(1);
 }
 
-// A system notification (the corner pop-up): the first start's progress, and why the title closes
+// A system notification (the corner pop-up): why the title closes
 int sceKernelSendNotificationRequest(int, void *, size_t, int);
 static void notify(const char *fmt, ...) {
     struct { char reserved[45]; char message[3075]; } request;
@@ -53,25 +56,38 @@ static void notify(const char *fmt, ...) {
     sceKernelSendNotificationRequest(0, &request, sizeof request, 0);
 }
 
+// The first start's work (setup_main, on a thread of its own) and what the screen shows of it (setup_run)
+void ui_window_init(void);  // runtime/nvn/vulkan/device.c
+void vk_present_progress(float done, const char *const lines[4]);
+enum { SETUP_NONE, SETUP_IMPORT, SETUP_VIDEOS, SETUP_GENERATE, SETUP_COMPILE, SETUP_LINK, SETUP_SAVE };
+static struct {
+    atomic_int step;  // (SETUP_NONE: nothing to wait for, a later start - no screen)
+    _Atomic uint64_t done, total;
+    atomic_bool imported, finished;
+    bool ok;  // (with why: read once finished)
+    char why[512];
+} g_setup;
+
+static void setup_step(int step, uint64_t done, uint64_t total) {
+    atomic_store(&g_setup.done, done);
+    atomic_store(&g_setup.total, total);
+    atomic_store(&g_setup.step, step);
+}
+
 #ifdef GAMECODE_CONSOLE
 #include "../gamecode_compile.h"
 bool ps5_gamecode_prepare(const char *exefs, unsigned threads, GameCodeProgress progress, void *context, char *why,
                           size_t why_size);
-// ~410 files (main, subsdk0, sdk and the entry): the compile's total is known only at its end
-#define GAMECODE_FILES_ESTIMATE 410
+// The compile's total is known only at its end: 1.4.1's files (main, subsdk0, sdk and the entry)
+#define GAMECODE_FILES 427
 static void gamecode_progress(void *unused, const char *stage, size_t done, size_t total) {
     (void)unused;
-    static int shown = -1;
-    if (!strcmp(stage, "compile") || !strcmp(stage, "cache")) {
-        size_t of = total ? total : GAMECODE_FILES_ESTIMATE;
-        int percent = (int)(done * 100 / (of > done ? of : done));
-        if (percent / 10 != shown / 10) {
-            shown = percent;
-            notify("Super Odyssey: building the game code from your game files, %d%%", percent);
-        }
-    } else if (!strcmp(stage, "linking") && !done) {
-        notify("Super Odyssey: linking the game code");
-    }
+    if (!strcmp(stage, "compile") || !strcmp(stage, "cache"))
+        setup_step(SETUP_COMPILE, done, total ? total : done > GAMECODE_FILES ? done : GAMECODE_FILES);
+    else if (!strcmp(stage, "linking")) setup_step(SETUP_LINK, 0, 1);
+    else if (!strcmp(stage, "saving")) setup_step(SETUP_SAVE, 0, 1);
+    else if (!strcmp(stage, "generate") && atomic_load(&g_setup.step) < SETUP_COMPILE)  // (they overlap)
+        setup_step(SETUP_GENERATE, done, total);
 }
 #endif
 
@@ -79,14 +95,7 @@ static void gamecode_progress(void *unused, const char *stage, size_t done, size
 // their prod.keys, put in <data root>/import/, read in place (runtime/nxpkg.c) into extracted/ - the code modules, the
 // RomFS image. Written to extracted.part/ and renamed when complete, so an interrupted import starts over.
 #define IMPORT_DIR DATA_ROOT "/import"
-static void import_progress(uint64_t done, uint64_t total) {
-    static int shown = -1;
-    int percent = total ? (int)(done * 100 / total) : 0;
-    if (percent / 10 != shown / 10) {
-        shown = percent;
-        notify("Super Odyssey: importing the game data from your game file, %d%%", percent);
-    }
-}
+static void import_progress(uint64_t done, uint64_t total) { setup_step(SETUP_IMPORT, done, total); }
 
 static bool package_name(const char *name) {
     size_t n = strlen(name);
@@ -122,7 +131,7 @@ static bool import_game(char *why, size_t why_size) {
                  " that your prod.keys can open");
         return false;
     }
-    notify("Super Odyssey: first start - importing your game files%s", *update ? " and the update" : "");
+    LOG("[ps5] importing the game files%s\n", *update ? " and the update" : "");
     NxPkg *p = nxpkg_open(base, keys, why, why_size), *u = *update ? nxpkg_open_update(update, keys, why, why_size) : NULL;
     if (!p || (*update && !u)) {
         nxpkg_close(p), nxpkg_close(u);
@@ -147,6 +156,114 @@ static bool import_game(char *why, size_t why_size) {
     }
     if (!ok) rt_remove_game_files("extracted.part");
     return ok;
+}
+
+// Everything the game needs that is made once: the import, the videos, the game code
+static bool setup(char *why, size_t why_size) {
+    struct stat st;
+    if (stat("extracted/exefs/main", &st) || stat("extracted/romfs.bin", &st)) {
+        uint64_t t0 = plat_now_ns();
+        atomic_store(&g_setup.imported, true);
+        setup_step(SETUP_IMPORT, 0, 0);
+        if (!import_game(why, why_size)) return false;
+        LOG("[ps5] game files imported from " IMPORT_DIR " (%.1f s)\n", (plat_now_ns() - t0) / 1e9);
+    }
+    // The game's videos (hle/movie.c: the help videos, the world map) are read as loose files, as the desktop
+    // installer leaves them: unpacked from romfs.bin once, into a temporary folder renamed when complete
+    if (stat("extracted/romfs/MovieData", &st)) {
+        char failed[256] = "";
+        uint64_t t0 = plat_now_ns();
+        setup_step(SETUP_VIDEOS, 0, 0);
+        mkdir("extracted/romfs", 0755);
+        bool ok = romfs_image_extract_dir("extracted/romfs.bin", "MovieData", "extracted/romfs/MovieData.part", failed, sizeof failed) &&
+                  rename("extracted/romfs/MovieData.part", "extracted/romfs/MovieData") == 0;
+        LOG("[ps5] the game's videos %s (%.1f s)%s%s\n", ok ? "unpacked from romfs.bin" : "not unpacked",
+            (plat_now_ns() - t0) / 1e9, ok ? "" : ": ", ok ? "" : failed);
+    }
+#ifdef GAMECODE_CONSOLE
+    // the store version: the game code is built here from the player's own exefs, once (then loaded from cache)
+    char failed[400] = "";
+    if (!ps5_gamecode_prepare(DATA_ROOT "/extracted/exefs", 8, gamecode_progress, NULL, failed, sizeof failed)) {
+        snprintf(why, why_size, "could not build the game code: %s", failed);
+        return false;
+    }
+#endif
+    return true;
+}
+
+static void *setup_main(void *unused) {
+    (void)unused;
+    g_setup.ok = setup(g_setup.why, sizeof g_setup.why);
+    atomic_store(&g_setup.finished, true);
+    return NULL;
+}
+
+// How far the whole is (0..1), and the step in words. An import reads the whole game, about as long as the build.
+static float setup_progress(char *text, size_t n) {
+    int step = atomic_load(&g_setup.step);
+    uint64_t done = atomic_load(&g_setup.done), total = atomic_load(&g_setup.total);
+    float part = total ? fminf((float)done / (float)total, 1) : 0, code = atomic_load(&g_setup.imported) ? 0.45f : 0;
+    switch (step) {
+    case SETUP_IMPORT:
+        if (total) snprintf(text, n, "Importing your game files: %.1f of %.1f GB", done / 1e9, total / 1e9);
+        else snprintf(text, n, "Reading your game files");
+        return 0.42f * part;
+    case SETUP_VIDEOS: snprintf(text, n, "Unpacking the game's videos"); return code ? 0.42f : 0;
+    case SETUP_GENERATE: snprintf(text, n, "Translating the game code"); return code + (1 - code) * 0.10f * part;
+    case SETUP_COMPILE:
+        snprintf(text, n, "Building the game code: %llu of %llu", (unsigned long long)done, (unsigned long long)total);
+        return code + (1 - code) * (0.10f + 0.86f * part);
+    case SETUP_LINK: snprintf(text, n, "Putting the game code together"); return code + (1 - code) * 0.97f;
+    case SETUP_SAVE: snprintf(text, n, "Saving it for the next starts"); return code + (1 - code) * 0.98f;
+    default: snprintf(text, n, "Starting"); return 0;
+    }
+}
+
+// Runs setup() and shows its progress. The window is opened only when there is something to wait for, so a later start
+// is as it was; a failure's reason stays on the screen for a while, then the title closes.
+static void setup_run(void) {
+    pthread_attr_t attr;
+    pthread_t thread;
+    pthread_attr_init(&attr);
+    pthread_attr_setstacksize(&attr, 16u << 20);
+    int rc = pthread_create(&thread, &attr, setup_main, NULL);
+    pthread_attr_destroy(&attr);
+    if (rc) {
+        notify("Super Odyssey can't start: no thread for its setup (%d)", rc);
+        ps5_exit_title();
+    }
+    uint64_t t0 = plat_now_ns();
+    bool screen = false;
+    float shown = 0;  // (never backwards)
+    while (!atomic_load(&g_setup.finished)) {
+        if (atomic_load(&g_setup.step) == SETUP_NONE) {
+            usleep(10000);
+            continue;
+        }
+        if (!screen) ui_window_init();
+        screen = true;
+        char percent[16], step[128], note[128];
+        shown = fmaxf(shown, setup_progress(step, sizeof step));
+        unsigned seconds = (unsigned)((plat_now_ns() - t0) / 1000000000ull);
+        snprintf(percent, sizeof percent, "%d%%", (int)(shown * 100));
+        snprintf(note, sizeof note, "First start only, usually 5 to 10 minutes. Keep the PS5 on.   Time so far: %u:%02u",
+                 seconds / 60, seconds % 60);
+        vk_present_progress(shown, (const char *const[]){"Setting up Super Odyssey", percent, step, note});
+        usleep(100000);
+    }
+    pthread_join(thread, NULL);
+    if (g_setup.ok) {
+        if (screen) vk_present_progress(1, (const char *const[]){"Setting up Super Odyssey", "100%", "Starting the game", ""});
+        return;
+    }
+    notify("Super Odyssey can't start: %s", g_setup.why);
+    ui_window_init();  // (nothing when it is open)
+    for (int i = 0; i < 300; i++) {
+        vk_present_progress(-1, (const char *const[]){"Super Odyssey can't start", "", g_setup.why,
+                                                      "Super Odyssey closes by itself in 30 seconds. Fix this, then start it again."});
+        usleep(100000);
+    }
+    ps5_exit_title();
 }
 
 int main(void) {
@@ -174,43 +291,11 @@ int main(void) {
         fprintf(stderr, "FATAL: relative paths don't reach %s (runtime/ps5/vcwd.c)\n", DATA_ROOT);
         ps5_exit_title();
     }
-    struct stat st;
-    if (stat("extracted/exefs/main", &st) || stat("extracted/romfs.bin", &st)) {
-        char why[512] = "";
-        uint64_t t0 = plat_now_ns();
-        if (!import_game(why, sizeof why)) {
-            notify("Super Odyssey can't start: %s", why);
-            ps5_exit_title();
-        }
-        fprintf(stderr, "[ps5] game files imported from " IMPORT_DIR " (%.1f s)\n", (plat_now_ns() - t0) / 1e9);
-    }
     settings_load();
     ps5_log_init(false);
     kernel_memory_layout_init(false);  // (extended memory: the window can't grow on the PS5, platform/ps5.c)
     if (!SDL_InitSubSystem(SDL_INIT_AUDIO)) LOG("[audio] AudioOut init failed: %s\n", SDL_GetError());
-    // The game's videos (hle/movie.c: the help videos, the world map) are read as loose files, as the desktop
-    // installer leaves them: unpacked from romfs.bin once, into a temporary folder renamed when complete
-    if (stat("extracted/romfs/MovieData", &st)) {
-        char why[256] = "";
-        uint64_t t0 = plat_now_ns();
-        mkdir("extracted/romfs", 0755);
-        bool ok = romfs_image_extract_dir("extracted/romfs.bin", "MovieData", "extracted/romfs/MovieData.part", why, sizeof why) &&
-                  rename("extracted/romfs/MovieData.part", "extracted/romfs/MovieData") == 0;
-        LOG("[ps5] the game's videos %s (%.1f s)%s%s\n", ok ? "unpacked from romfs.bin" : "not unpacked",
-            (plat_now_ns() - t0) / 1e9, ok ? "" : ": ", ok ? "" : why);
-    }
-#ifdef GAMECODE_CONSOLE
-    {   // the store version: the game code is built here from the player's own exefs, once (then loaded from cache)
-        char why[512] = "";
-        struct stat cached;
-        if (stat("cache/gamecode/manifest", &cached))
-            notify("Super Odyssey: first start - building the game code from your game files (about 5 minutes, once)");
-        if (!ps5_gamecode_prepare(DATA_ROOT "/extracted/exefs", 8, gamecode_progress, NULL, why, sizeof why)) {
-            notify("Super Odyssey could not build the game code: %s", why);
-            ps5_exit_title();
-        }
-    }
-#endif
+    setup_run();
     rt_main_boot("extracted");
     int reboot = ui_run();  // (window loop; returns when a restart is asked for)
     LOG("[ps5] %s requested: no in-place restart on the PS5, the title closes (start it again)\n",

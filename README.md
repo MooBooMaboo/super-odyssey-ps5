@@ -23,7 +23,7 @@ DualSense controls and the recomp's own settings menu.
   (RADV) on the PS5's GPU.
 - **DualSense:** buttons, sticks and motion controls, with PlayStation button icons in the game.
 - **Nothing to build on a PC:** the first start makes the game code on the console from your own copy, in about 5
-  minutes. The result is saved for later starts.
+  minutes, with a progress bar on the screen. The result is saved for later starts.
 - The recomp's settings menu works on the console: click the touchpad.
 
 ## Status
@@ -54,10 +54,10 @@ The release has no game code in it: the PS5 makes it from your own copy, on the 
 2. Make the folder `/data/odyssey/import/` on the PS5 and copy into it your Super Mario Odyssey NSP or XCI, the 1.4.1
    update NSP, and your `prod.keys`.
 3. Start Super Odyssey and leave the PS5 on. It imports your files, then builds the game code (about 5 minutes), with
-   its progress in the system notifications. Later starts load the saved result.
+   a progress bar on the screen. Later starts load the saved result.
 
 Your files and keys stay on your PS5. After the first start you can delete what is in `/data/odyssey/import/`. If the
-import fails, the notification says why; copying an already extracted game works too: `exefs/` and `romfs.bin` in
+import fails, the screen says why; copying an already extracted game works too: `exefs/` and `romfs.bin` in
 `/data/odyssey/extracted/`.
 
 ## Building from source

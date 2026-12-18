@@ -36,6 +36,7 @@
 #include "vk.h"
 #include "../../version.h"
 #include "../interp.h"
+#include "../kbprompts.h"
 #include "../output_scale.h"
 #include "../../ui/performance.h"
 #include "../renderer.h"
@@ -2939,6 +2940,99 @@ void vk_exit_now(void) {
     quick_exit_handler();  // (ends the process on Windows and Linux)
     exit(0);
 }
+
+#ifdef __PROSPERO__
+// ---- the first start's progress screen (runtime/platform/main_ps5.c), before the game runs: black, a bar, and four
+// lines (heading, percentage, step, note) copied into the window image, so there is no pipeline to compile. After the
+// Savage Wind PS5 port's (bizkut). Main thread, nothing else presenting.
+int sceSystemServiceHideSplashScreen(void);
+
+// A grey level (0..1) as one texel of the window image's format; false: a format the text isn't drawn in
+static bool grey_texel(VkFormat f, float v, uint32_t *out) {
+    switch (f) {
+    case VK_FORMAT_B8G8R8A8_UNORM: case VK_FORMAT_B8G8R8A8_SRGB: case VK_FORMAT_R8G8B8A8_UNORM:
+    case VK_FORMAT_R8G8B8A8_SRGB: case VK_FORMAT_A8B8G8R8_UNORM_PACK32: case VK_FORMAT_A8B8G8R8_SRGB_PACK32: {
+        uint32_t b = (uint32_t)lroundf(v * 255);
+        *out = b | b << 8 | b << 16 | 0xffu << 24;
+        return true;
+    }
+    case VK_FORMAT_A2B10G10R10_UNORM_PACK32: case VK_FORMAT_A2R10G10B10_UNORM_PACK32: {
+        uint32_t t = (uint32_t)lroundf(v * 1023);
+        *out = t | t << 10 | t << 20 | 3u << 30;
+        return true;
+    }
+    default: return false;
+    }
+}
+
+static void progress_text(VkCommandBuffer cb, const char *const lines[4], int32_t W, int32_t H) {
+    // capital height and centre (fractions of the window's height), grey level
+    static const struct { float cap, y, level; } style[4] = {{0.040f, 0.30f, 0.95f}, {0.062f, 0.42f, 1.0f},
+                                                             {0.024f, 0.62f, 0.80f}, {0.020f, 0.86f, 0.62f}};
+    static struct { char s[256]; int32_t w, h; uint32_t *px; } line[4];  // (drawn again when the text or size changes)
+    VkBufferImageCopy rg[4];
+    VkBuffer buf[4];
+    int n = 0;
+    for (int i = 0; i < 4; i++) {
+        int32_t cap = (int32_t)lroundf(style[i].cap * (float)H), w = W * 9 / 10, h = cap * 2;
+        if (strcmp(line[i].s, lines[i]) || line[i].w != w || line[i].h != h) {
+            free(line[i].px);
+            line[i].px = NULL;
+            snprintf(line[i].s, sizeof line[i].s, "%s", lines[i]);
+            line[i].w = w;
+            line[i].h = h;
+            uint32_t lut[256];
+            bool ok = *lines[i] != 0;
+            for (int k = 0; k < 256 && ok; k++) ok = grey_texel(g_vk.sc_format, style[i].level * (float)k / 255.0f, &lut[k]);
+            uint8_t *cov = ok ? kbprompts_text_line(line[i].s, cap, w, h) : NULL;
+            if (cov && (line[i].px = malloc((size_t)w * h * 4)))
+                for (size_t k = 0; k < (size_t)w * h; k++) line[i].px[k] = lut[cov[k]];
+            free(cov);
+        }
+        if (!line[i].px) continue;
+        VkSpan sp = vk_transient_copy(line[i].px, (uint64_t)w * h * 4, 4);
+        buf[n] = sp.buf;
+        rg[n++] = (VkBufferImageCopy){.bufferOffset = sp.off, .imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
+                                      .imageOffset = {(W - w) / 2, (int32_t)lroundf(style[i].y * (float)H) - h / 2, 0},
+                                      .imageExtent = {(uint32_t)w, (uint32_t)h, 1}};
+    }
+    if (!n) return;
+    VkImage img = g_vk.sc_images[cur_frame.image];
+    vk_frame_suspend();
+    image_barrier(cb, img, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+    for (int i = 0; i < n; i++) vkCmdCopyBufferToImage(cb, buf[i], img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &rg[i]);
+    image_barrier(cb, img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+    vk_frame_resume();
+}
+
+// done: 0..1, or negative for no bar (an error's screen)
+void vk_present_progress(float done, const char *const lines[4]) {
+    static const float black[4] = {0, 0, 0, 1};
+    if (!vk_frame_begin(black)) return;
+    VkCommandBuffer cb = vk_cmd();
+    int32_t w = (int32_t)g_vk.sc_extent.width, h = (int32_t)g_vk.sc_extent.height;
+    int32_t bw = w / 3, bh = h / 90, x = (w - bw) / 2, y = h * 52 / 100 - bh / 2, fill = (int32_t)(fminf(done, 1) * (float)bw);
+    const struct { VkRect2D r; float c; } parts[3] = {{{{x - 2, y - 2}, {(uint32_t)bw + 4, (uint32_t)bh + 4}}, 0.4f},
+                                                      {{{x, y}, {(uint32_t)bw, (uint32_t)bh}}, 0.06f},
+                                                      {{{x, y}, {(uint32_t)(fill > 0 ? fill : 0), (uint32_t)bh}}, 0.85f}};
+    for (int i = 0; i < 3 && done >= 0; i++) {
+        if (!parts[i].r.extent.width) continue;
+        VkClearAttachment a = {.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, .colorAttachment = 0,
+                               .clearValue.color.float32 = {parts[i].c, parts[i].c, parts[i].c, 1}};
+        VkClearRect cr = {parts[i].r, 0, 1};
+        vkCmdClearAttachments(cb, 1, &a, 1, &cr);
+    }
+    progress_text(cb, lines, w, h);
+    vk_frame_end(NULL);
+    // The system keeps the launch picture over the title until the title hides it (or a while has passed)
+    static bool hidden;
+    if (!hidden) {
+        hidden = true;
+        LOG("[ps5] progress screen up (%dx%d, format %d), launch picture hidden (%#x)\n", w, h, g_vk.sc_format,
+            (unsigned)sceSystemServiceHideSplashScreen());
+    }
+}
+#endif
 
 void ui_window_init(void) {
     if (window) return;

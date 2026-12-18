@@ -342,6 +342,17 @@ static void text(Canvas *c, const char *s, float cx, float cy, float maxw, float
     }
 }
 
+uint8_t *kbprompts_text_line(const char *s, int cap, int w, int h) {
+    Canvas c = {calloc((size_t)w * h, sizeof(float)), w, h};
+    uint8_t *out = c.a ? malloc((size_t)w * h) : NULL;
+    if (out) {
+        text(&c, s, w / 2.0f, h / 2.0f, (float)w, (float)cap, FILL);
+        for (size_t i = 0; i < (size_t)w * h; i++) out[i] = (uint8_t)(c.a[i] * 255.0f + 0.5f);
+    }
+    free(c.a);
+    return out;
+}
+
 // a key's name for its cap: short words; drawn symbols as negative: -1..-4 arrows (up, down, left, right), -5 Enter,
 // -6 Backspace (words too small to read where the game draws its icons small, the HUD's Menu / Map)
 static int key_name(int sc, char *out, size_t n) {
