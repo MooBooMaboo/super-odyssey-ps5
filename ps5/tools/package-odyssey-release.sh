@@ -49,7 +49,8 @@ cartridge or download (NSP or XCI, version 1.0.0, and the 1.4.1 update's NSP) an
      - the 1.4.1 update NSP (recommended)
      - your prod.keys
 3. Start Super Odyssey. The first start imports your game files and then builds the game code on the console:
-   about 15-20 minutes, with progress in the system notifications. Later starts take seconds.
+   about half an hour or more, with progress in the system notifications. Keep the PS5 on until it finishes.
+   Later starts take seconds.
 
 Your keys and game files stay on your PS5 and are never copied into the title. After the first start you can delete
 the files in /data/odyssey/import/ (the imported data is in /data/odyssey/extracted/).
