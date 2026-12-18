@@ -13,6 +13,8 @@ void s9_output_sink(const std::string &, const std::string &);
 #include <clang/Lex/PreprocessorOptions.h>
 #include <llvm/ADT/SmallVector.h>
 #include <llvm/Config/llvm-config.h>
+#include <llvm/IR/LLVMContext.h>
+#include <llvm/IR/OptBisect.h>
 #include <llvm/Support/CommandLine.h>
 #include <llvm/Support/MemoryBuffer.h>
 #ifdef __PROSPERO__
@@ -104,7 +106,7 @@ static std::vector<std::string> arguments(const std::string &root, const std::st
 static Digest cache_key(const Job &job, const Digest &headers, const Digest &llvm_build)
 {
     llvm::SHA256 hash;
-    add_field(hash, "gamecode-object-v2");
+    add_field(hash, "gamecode-object-v3");
     add_field(hash, LLVM_VERSION_STRING);
     add_field(hash, llvm::StringRef(reinterpret_cast<const char *>(headers.data()), headers.size()));
     add_field(hash, llvm::StringRef(reinterpret_cast<const char *>(llvm_build.data()), llvm_build.size()));
@@ -112,6 +114,25 @@ static Digest cache_key(const Job &job, const Digest &headers, const Digest &llv
         add_field(hash, arg);
     add_field(hash, job.source);
     return hash.final();
+}
+
+// The loop passes take minutes on a few giant functions (thousands of loops around one dispatch), a different pass in
+// each: files with one go without them and keep the rest of -O1.
+struct GiantFunctionGate : llvm::OptPassGate {
+    bool shouldRunPass(const llvm::StringRef pass, llvm::StringRef) override
+    {
+        return !pass.contains("Loop") && pass != "LICMPass" && pass != "IndVarSimplifyPass" && pass != "LCSSAPass";
+    }
+    bool isEnabled() const override { return true; }
+};
+
+static bool has_giant_function(const std::string &source)
+{
+    // shortcut: by size, so some files that compile fast anyway lose them too (22 of Odyssey's 427)
+    for (size_t start = 0, end; (end = source.find("\n}\n", start)) != std::string::npos; start = end + 3)
+        if (end - start > 220000 && source.find("(Cpu *", start) < end)
+            return true;
+    return false;
 }
 
 static std::vector<char> compile_object(const Job &job, const std::string &root)
@@ -146,7 +167,11 @@ static std::vector<char> compile_object(const Job &job, const std::string &root)
 #endif
     llvm::SmallVector<char, 0> data;
     compiler.setOutputStream(std::make_unique<llvm::raw_svector_ostream>(data));
-    clang::EmitObjAction action;
+    GiantFunctionGate gate;
+    llvm::LLVMContext context;
+    if (has_giant_function(job.source))
+        context.setOptPassGate(gate);
+    clang::EmitObjAction action(&context);
 #ifdef __PROSPERO__
     // Written straight to the kernel log (not the asynchronous logger), so a crash inside the compiler names its file.
     std::string line = "savagewind: [gamecode] compile start " + job.name + "\n";
