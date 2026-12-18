@@ -27,30 +27,46 @@ DualSense controls and the recomp's own settings menu.
 | First visit to a place | ⚠️ short stutter while its shaders compile; cached for later |
 | Save files round trip | not yet verified |
 | Later kingdoms | not yet played through |
-| Store release (set up on the console from your own files) | 🔧 in progress - see below |
+| Release that builds the game code on the console | ✅ about 5 minutes on the first start, 60 fps |
+| Importing your NSP / XCI and keys on the console | ⚠️ new, not yet tested on a console - please report how it goes |
 
 ## Requirements
 
 - A jailbroken PS5 with homebrew enabled. Tested: firmware 12.20 with kstuff, etaHEN, ShadowMountPlus and elfldr.
 - Your own Super Mario Odyssey base package and the 1.4.1 update (NSP), and your own `prod.keys`.
 
-## Building from source (today's route)
+## Install (the release)
 
-The title is currently built on a PC (Linux or WSL), because the game's code has to be recompiled from **your**
-copy and is linked into the eboot. The result is for your own console only.
+The release has no game code in it: the PS5 makes it from your own copy, on the first start.
 
-1. Toolchain: the PS5 payload SDK fork and the patched RADV archive pinned in `ps5/deps.lock`
-   (`ps5/tools/setup-deps.sh`; RADV as built by the Savage Wind PS5 port).
-2. Extract the 1.4.1 ExeFS and the merged RomFS from your packages with the recomp's own reader
+1. Download `SuperOdyssey-PS5-<version>.zip` from Releases, copy its `PPSA90310` folder to
+   `/data/homebrew/PPSA90310/` and register it.
+2. Make the folder `/data/odyssey/import/` on the PS5 and copy into it your Super Mario Odyssey NSP or XCI, the 1.4.1
+   update NSP, and your `prod.keys`.
+3. Start Super Odyssey and leave the PS5 on. It imports your files, then builds the game code (about 5 minutes), with
+   its progress in the system notifications. Later starts load the saved result.
+
+Your files and keys stay on your PS5. After the first start you can delete what is in `/data/odyssey/import/`. If the
+import fails, the notification says why; copying an already extracted game works too: `exefs/` and `romfs.bin` in
+`/data/odyssey/extracted/`.
+
+## Building from source
+
+On Linux or WSL. Toolchain: the PS5 payload SDK fork and the patched RADV archive pinned in `ps5/deps.lock`
+(`ps5/tools/setup-deps.sh`; RADV as built by the Savage Wind PS5 port).
+
+**The release** (no game code, no game files needed): build the embedded compiler once with
+`ps5/tools/build-llvm-ps5.sh` and `ps5/tools/build-capstone-ps5.sh`, then
+`PS5_GAMECODE=console bash ps5/tools/build-odyssey.sh` -> `ps5/dist/odyssey-console/PPSA90310/`.
+`ps5/tools/package-odyssey-release.sh <version>` zips it, after checking that nothing of the game is in it.
+
+**With the game code linked in** (for your own console only, never to share):
+
+1. Extract the 1.4.1 ExeFS and the merged RomFS from your packages with the recomp's own reader
    (`runtime/nxpkg.c`, keys read in place, never copied).
-3. Generate the game's C: `python3 tools/gen.py sdk|main|subsdk0 ... --simd c`, then compile it for the PS5:
+2. Generate the game's C: `python3 tools/gen.py sdk|main|subsdk0 ... --simd c`, then compile it for the PS5:
    `ps5/tools/build-gamecode.sh` -> `build/ps5/gamecode/libgamecode.a`.
-4. `bash ps5/tools/build-odyssey.sh` -> `ps5/dist/odyssey/PPSA90310/`.
-5. Copy that folder to `/data/homebrew/PPSA90310/`, and your `extracted/exefs/` and `extracted/romfs.bin` to
-   `/data/odyssey/extracted/`. Register and start the title. The first start unpacks the game's videos.
-
-**Coming next:** a release with no game code in it, where you put your own packages and `prod.keys` in a folder on
-the PS5 and the title builds the game code on the console at first start, as the Savage Wind PS5 port does.
+3. `bash ps5/tools/build-odyssey.sh` -> `ps5/dist/odyssey/PPSA90310/`.
 
 ## Controls on PS5
 
@@ -92,7 +108,8 @@ This port exists because of the people below. Please star and support the origin
 - The PS5 homebrew scene whose tools a player needs (not bundled): kstuff, etaHEN, ShadowMountPlus and elfldr, and
   everyone behind the PS5 jailbreak.
 
-**Libraries in the PS5 title:** [FFmpeg](https://ffmpeg.org) (LGPL-3.0), [shaderc](https://github.com/google/shaderc)
+**Libraries in the PS5 title:** [LLVM and Clang](https://llvm.org) (the on-console compiler),
+[Capstone](https://www.capstone-engine.org), [FFmpeg](https://ffmpeg.org) (LGPL-3.0), [shaderc](https://github.com/google/shaderc)
 with glslang and SPIRV-Tools, [Zstandard](https://github.com/facebook/zstd), [Dear ImGui](https://github.com/ocornut/imgui),
 [Vulkan Memory Allocator](https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator),
 [stb](https://github.com/nothings/stb), [SMAA](https://github.com/iryoku/smaa), the [Roboto](https://github.com/googlefonts/roboto)
