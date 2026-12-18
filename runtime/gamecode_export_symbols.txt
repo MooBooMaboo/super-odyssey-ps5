@@ -1,0 +1,34 @@
+# Runtime symbols the generated game code references (the store version links them into the image on the
+# console): what the 1.4.1 game code compiled on the PC leaves undefined, and the compiler's memory helpers.
+fnprof_hit
+g_fnprof
+hle__ZN14GameDataHolder44readFromSaveDataBufferCommonFileOnlyLanguageEv
+hle__ZN2nn4diag6detail18OnAssertionFailureENS0_13AssertionTypeEPKcS4_S4_i
+hle__ZN2nn4diag6detail18OnAssertionFailureENS0_13AssertionTypeEPKcS4_S4_iS4_z
+hle__ZN2nn4diag6detail9AbortImplEPKcS3_S3_i
+hle__ZN2nn4diag6detail9AbortImplEPKcS3_S3_iPKNS_6ResultEPKNS_2os17UserExceptionInfoES3_z
+hle__ZN2nn4diag6detail9AbortImplEPKcS3_S3_iPKNS_6ResultES3_z
+hle__ZN2nn4diag6detail9AbortImplEPKcS3_S3_iS3_z
+hle__ZN4sead6system4HaltEv
+hle__ZNK18ProjectCameraInput14calcInputStickEPN4sead7Vector2IfEE
+odyssey_coop_find_glyph
+odyssey_coop_near_zero
+odyssey_coop_set_pane
+odyssey_coop_set_tutorial
+odyssey_debug_hook
+odyssey_draw_distance
+odyssey_fov
+odyssey_shadow_distance
+odyssey_shadow_far
+odyssey_sherm_aim
+odyssey_skip_extra_particle_update
+odyssey_wide
+odyssey_wide_camera
+odyssey_wide_drawinfo
+rt_dispatch
+rt_svc
+rt_ticks
+rt_udf
+memcpy
+memmove
+memset

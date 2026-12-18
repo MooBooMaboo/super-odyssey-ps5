@@ -30,6 +30,9 @@ def symbols(nm, paths):
 
 
 def emitted_names():
+    # Odyssey: the list is runtime/gamecode_export_symbols.txt (--manifest), made from the game code's own references
+    # (ps5/tools/build-odyssey.sh); the Savage Wind generator's rt_ names are not all Odyssey's
+    return set()
     files = list((ROOT / 'tools/gen_cpp').glob('lift*.h'))
     files += list((ROOT / 'tools/gen_cpp').glob('*_local.h'))
     files += [ROOT / 'tools/gen_cpp/emit.cpp', ROOT / 'tools/gen_cpp/patches_generated.h']

@@ -106,9 +106,9 @@ if [[ ${PS5_GAMECODE_EXPORTS:-0} == 1 ]]; then
     for object in "${objects[@]}"; do
         export_args+=(--object "$object")
     done
-    for library in "${link_inputs[@]}" "${link_stubs[@]}"; do
+    for library in "${link_inputs[@]}" "${link_stubs[@]}" ${PS5_GAMECODE_EXPORT_LIBS:-}; do
         [[ -f $library ]] && export_args+=(--library "$library")
-    done
+    done  # (PS5_GAMECODE_EXPORT_LIBS: archives in PS5_LINK_INPUTS that define exports, Odyssey's runtime)
     python3 "$root/ps5/tools/gen-gamecode-exports.py" --nm "$sdk/bin/llvm-nm" \
         --output "$root/build/ps5/gamecode_exports.c" \
         --abi "ps5-x86_64-v3-clang18-emulated-tls:$PS5_CFLAGS" "${export_args[@]}"

@@ -265,12 +265,22 @@ bool gamelib_load(const char *game_dir, char *why, size_t why_size) {
     // PS5: the game code is linked into the title (libgamecode.a + tools/gamelib_entry.c): nothing to find or check
     (void)game_dir, (void)why, (void)why_size;
     if (!gamelib_tried()) {
+#ifdef GAMECODE_CONSOLE
+        // the store version: built on the console from the player's exefs (runtime/platform/gamecode_ps5.c)
+        extern const GameLibTables *ps5_gamecode_tables(void);
+        g_tables = ps5_gamecode_tables();
+        if (!g_tables) {
+            snprintf(why, why_size, "the game code was not built (cache/gamecode/last-build.txt)");
+            return false;
+        }
+#else
         extern const GameLibTables *odyssey_game_tables(void);
         g_tables = odyssey_game_tables();
+#endif
         LOG("[gamelib] linked game code: %u modules, main %llu functions\n", g_tables->nmodules,
             (unsigned long long)*g_tables->modules[0].count);
     }
-    return true;
+    return g_tables != NULL;
 #endif
     if (!gamelib_tried()) {
         snprintf(g_error, sizeof g_error, "the game code hasn't been built yet: `make gen`, then `make` (README.md)");
