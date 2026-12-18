@@ -113,7 +113,9 @@ static int replace_file(const char *relative, const void *data, size_t size) {
 static int allocate_image(void *context, size_t size, size_t alignment, void **rw, uintptr_t *rx) {
     (void)context;
     if (alignment > 65536 || region.base) return 0;
-    struct ps5_exec_request request = {size, 0, (uintptr_t)&allocate_image, PS5_EXEC_NEAR | PS5_EXEC_DUAL_VIEW};
+    // One view, not PS5_EXEC_DUAL_VIEW: the SDK puts the second one out of 32-bit reach, and the code addresses its own
+    // writable tables PC-relative
+    struct ps5_exec_request request = {size, 0, (uintptr_t)&allocate_image, PS5_EXEC_NEAR};
     int rc = ps5_exec_alloc(&request, &region);
     if (rc) {
         fprintf(stderr, "[gamecode] executable allocation failed: %#x\n", (unsigned)rc);

@@ -204,7 +204,7 @@ int main(void) {
         char why[512] = "";
         struct stat cached;
         if (stat("cache/gamecode/manifest", &cached))
-            notify("Super Odyssey: first start - building the game code from your game files (about half an hour, once)");
+            notify("Super Odyssey: first start - building the game code from your game files (about 5 minutes, once)");
         if (!ps5_gamecode_prepare(DATA_ROOT "/extracted/exefs", 8, gamecode_progress, NULL, why, sizeof why)) {
             notify("Super Odyssey could not build the game code: %s", why);
             ps5_exit_title();
