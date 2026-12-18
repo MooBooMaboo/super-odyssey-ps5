@@ -40,7 +40,7 @@ U=$APPDIR/usr/bin
 cp "$B/SuperOdysseyRecomp" "$U/"
 llvm-strip --strip-debug "$U/SuperOdysseyRecomp"  # (symbols stay: crash backtraces name functions)
 cp docs/icon/icon_512.png "$U/icon.png"
-cp third_party/imgui/misc/fonts/Roboto-Medium.ttf runtime/nvn/vulkan/known_programs.txt data/pipeline-seed.bin.zst data/shader-variants.bin data/shader-fills.bin data/prep-index.bin README.md \
+cp third_party/imgui/misc/fonts/Roboto-Medium.ttf runtime/nvn/vulkan/known_programs.txt data/pipeline-seed.bin.zst data/shader-variants.bin data/shader-fills.bin data/prep-index.bin README-PC.md \
    LICENSE "$U/"
 mkdir -p "$U/lang" && cp runtime/ui/lang/*.txt "$U/lang/"  # (the menu's translations: runtime/ui/i18n.mm)
 mkdir -p "$U/data/mods/smoo-plus" && cp data/mods/smoo-plus/*.json "$U/data/mods/smoo-plus/"  # (the code mods' manifests: runtime/codemod.c codemod_manifest_path, next to the app)

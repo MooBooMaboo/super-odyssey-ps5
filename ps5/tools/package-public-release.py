@@ -81,7 +81,7 @@ print('Console link image: no known generated game-code symbols')
 files['storagebroker.elf'] = contents(ROOT / 'build/ps5/storagebroker/storagebroker.elf')
 if files['PPSA90212/storagebroker.elf'] != files['storagebroker.elf']:
     raise SystemExit('title storage broker differs from release storage broker')
-files['README.txt'] = contents(ROOT / 'README-PS5.md')
+files['README.txt'] = contents(ROOT / 'README.md')
 files['LICENSE'] = contents(ROOT / 'LICENSE')
 source = contents(ROOT / 'ps5/release/SOURCE.txt').decode('utf-8')
 if '@COMMIT@' not in source or '@TAG@' not in source:

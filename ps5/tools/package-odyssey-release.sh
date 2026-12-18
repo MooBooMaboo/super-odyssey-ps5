@@ -35,7 +35,7 @@ trap 'rm -rf -- "$stage"' EXIT
 cp -a "$app" "$stage/PPSA90310"
 cp ps5/LICENSE-GPL-3.0.txt "$stage/PPSA90310/LICENSE-GPL-3.0.txt"
 cp -a ps5/release/notices/. "$stage/PPSA90310/notices/"
-cp README-PS5.md "$stage/README-PS5.md"
+cp README.md "$stage/README.md"
 cat > "$stage/INSTALL.txt" <<'EOF'
 Super Odyssey for PS5 (homebrew) - installing
 
@@ -55,7 +55,7 @@ cartridge or download (NSP or XCI, version 1.0.0, and the 1.4.1 update's NSP) an
 Your keys and game files stay on your PS5 and are never copied into the title. After the first start you can delete
 the files in /data/odyssey/import/ (the imported data is in /data/odyssey/extracted/).
 
-Not affiliated with or endorsed by Nintendo. Source code and credits: README-PS5.md.
+Not affiliated with or endorsed by Nintendo. Source code and credits: README.md.
 EOF
 mkdir -p build/ps5/releases
 out=$root/build/ps5/releases/SuperOdyssey-PS5-$version.zip

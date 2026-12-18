@@ -7,7 +7,7 @@ part of this source tree or of any release: players supply their own.
 Component | version / source | licence | notice file
 Super Odyssey PC Recomp | https://github.com/Simon3Sarkis/super-odyssey-pc-recomp | MIT | ../../../LICENSE
   (and what it builds on: Power Moon Recomp, LAS Recomp https://github.com/peiikai/LASRecomp, and the projects
-  credited in README.md, each MIT unless noted there)
+  credited in README-PC.md, each MIT unless noted there)
 Savage Wind Recomp PS5 port (build tooling, PS5 host layer, SDL shim, title packaging)
   | https://github.com/bizkut/SavageWindRecomp | MIT upstream code, GPL-3.0-or-later for the PS5 code | SAVAGE-WIND.txt, ../../LICENSE-GPL-3.0.txt
 PS5 payload SDK (fork used by the Savage Wind PS5 port) | https://github.com/bizkut/ps5-forever-sdk @ fdb2763789a5;
