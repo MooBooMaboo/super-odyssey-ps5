@@ -13,7 +13,15 @@ volatile uint64_t g_vsync_count;  // vsyncs signalled so far (runtime/hle/framep
 uint64_t g_native_window;
 static pthread_mutex_t vsync_lock = PTHREAD_MUTEX_INITIALIZER;  // (host waiters: vi_wait_vsync)
 static pthread_cond_t vsync_cond = PTHREAD_COND_INITIALIZER;
+#ifdef __PROSPERO__
+// Frame generation (runtime/nvn/vulkan/device.c): two pictures a tick on a 119.88 Hz display - a tick 0.3% longer than two
+// refreshes, so they never queue up behind it (the display follows with VRR)
+volatile bool g_fg_clock;
+#endif
 static uint64_t vsync_period_ns(void) {
+#ifdef __PROSPERO__
+    if (g_fg_clock) return 16733000ull;
+#endif
     return 1000000000ull / (uint64_t)odyssey_native_hz();
 }
 static uint64_t base_ns, base_count;  // (vsync_lock) vsync number base_count + k is due at base_ns + k periods

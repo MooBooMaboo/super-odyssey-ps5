@@ -74,7 +74,7 @@ sources=$(ls build/ps5/inc/vk_globals.c runtime/ui/game_page.mm runtime/ui/i18n.
     runtime/ui/option_rows.mm runtime/ui/controls_ui.mm runtime/ui/osk.mm runtime/ui/backdrop.mm runtime/ui/steam_shortcut.mm \
     third_party/imgui/imgui.cpp third_party/imgui/imgui_draw.cpp third_party/imgui/imgui_tables.cpp \
     third_party/imgui/imgui_widgets.cpp third_party/imgui/backends/imgui_impl_vulkan.cpp runtime/*.c runtime/hle/*.c runtime/services/*.c runtime/nvn/*.c runtime/nvn/maxwell/*.c \
-    runtime/nvn/vulkan/*.c runtime/nvn/vulkan/*.cpp runtime/ps5/*.c runtime/ps5/*.S runtime/platform/ps5.c \
+    runtime/nvn/vulkan/*.c runtime/nvn/vulkan/*.cpp $(find third_party/FidelityFX/sdk/src -name '*.cpp') runtime/ps5/*.c runtime/ps5/*.S runtime/platform/ps5.c \
     tools/gamelib_entry.c 2>/dev/null |
     grep -vE 'discord\.c|switch2_win\.c|switch2\.c|xinput_fallback\.c|updater\.c|sl_glue\.cpp')
 # (the store version's in-memory linker and cache: only in it; its entry is compiled on the console instead)
@@ -85,6 +85,10 @@ one() {
     f=$1; o="$out/obj/${f//\//_}.o"
     case $f in *.c) std=-std=gnu11 ;; *.S) std= ;; *.mm) std="-x c++ -std=c++20" ;; *) std=-std=c++20 ;; esac
     case $f in tools/gamelib_entry.c) std="$std -DGAMELIB_MODULES=X(main)X(subsdk0)X(sdk)" ;; esac
+    ffx=third_party/FidelityFX
+    case $f in $ffx/*|runtime/nvn/vulkan/fsr3_ps5.cpp)  # (FSR 3.1: AMD's SDK)
+        std="$std -w -include $ffx/ffx_compat.h -I$ffx/sdk/include -I$ffx/sdk/include/FidelityFX/gpu -I$ffx/sdk/src/components \
+-I$ffx/sdk/src/shared -I$ffx/sdk/src/backends/shared -I$ffx/spirv" ;; esac
     [[ -f $o && $o -nt $f ]] && exit 0  # shortcut: no header dependencies; delete build/ps5/odyssey-rt after header edits
     # shellcheck disable=SC2086
     sh "$root/ps5/tooling/prospero-clang18" $std $cflags -c "$f" -o "$o" || { echo "FAIL $f" >&2; exit 1; }
@@ -113,6 +117,9 @@ bash ps5/tools/build-title.sh $title "${console_sources[@]}" runtime/platform/ma
 # and fills, the preparation's index and pipeline seed (nvn/vulkan/exec.c, device.c)
 cp third_party/imgui/misc/fonts/Roboto-Medium.ttf runtime/nvn/vulkan/known_programs.txt data/pipeline-seed.bin.zst \
     data/shader-variants.bin data/shader-fills.bin data/prep-index.bin ps5/dist/$title/PPSA90310/
+# FSR 2's shaders, compiled when it is first used (nvn/vulkan/fsr2.c)
+rm -rf -- "ps5/dist/$title/PPSA90310/fsr2"
+cp -r third_party/fsr2/shaders "ps5/dist/$title/PPSA90310/fsr2"
 if [[ $variant == console ]]; then
     # What the console compiles the game code against (runtime/platform/gamecode_ps5.c INCLUDE_ROOT), with the
     # licences of the compiler and the disassembler in the title

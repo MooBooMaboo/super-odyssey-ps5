@@ -1273,6 +1273,12 @@ static VkPresentModeKHR present_mode(void) {
                                  : !strcmp(e, "immediate") ? VK_PRESENT_MODE_IMMEDIATE_KHR
                                  : !strcmp(e, "relaxed") ? VK_PRESENT_MODE_FIFO_RELAXED_KHR : VK_PRESENT_MODE_FIFO_KHR)
                               : by_setting[g_settings.vsync >= 0 && g_settings.vsync < VSYNC_COUNT ? g_settings.vsync : VSYNC_OFF];
+#ifdef __PROSPERO__
+    // (frame generation at 120 Hz: in order and without tearing. Its presents go out on the presenter's thread, so the game
+    // doesn't wait for them, and vi.c runs the game's clock a little under half the display's: they never queue up)
+    bool fg = vk_fg_wanted();
+    if (fg) want = VK_PRESENT_MODE_FIFO_KHR;
+#endif
     uint32_t n = 0;
     vkGetPhysicalDeviceSurfacePresentModesKHR(g_vk.phys, g_vk.surface, &n, NULL);
     VkPresentModeKHR m[16];
@@ -1303,6 +1309,9 @@ static VkPresentModeKHR present_mode(void) {
     // lock to)
     extern volatile bool g_present_immediate;
     g_present_immediate = got == VK_PRESENT_MODE_IMMEDIATE_KHR;
+#ifdef __PROSPERO__
+    if (fg) g_present_immediate = true;  // (the timer's own clock: the display follows it with VRR)
+#endif
     return got;
 }
 
@@ -1831,7 +1840,7 @@ static float display_hz(void) {
 // present is dropped (never a step back: the game thread presents itself again when interpolation stops or skips a
 // frame). Order: 2 x the game's frame for its own image, one less for the in-between before it.
 // ODYSSEY_LOG_PRESENTS=1: each present, how late it was and how long it waited for the locks (ms; "slow": the usual way).
-typedef struct { TexBackend *img; uint64_t at, order; const char *what; } PJob;
+typedef struct { TexBackend *img; uint64_t at, order; const char *what; uint64_t seq, base; } PJob;  // (seq, base: frame generation, fg_due)
 static PJob pjobs[8];
 static int npjobs;
 static pthread_mutex_t pres_mx = PTHREAD_MUTEX_INITIALIZER;
@@ -2088,6 +2097,32 @@ static bool present_fast(TexBackend *w) {
     return true;
 }
 
+#ifdef __PROSPERO__
+// Frame generation: when a picture is due. A pair - the generated frame, then the game's half a game frame later - goes out
+// at a delay from the game's present (base) that covers the GPU's work on it: the recent pairs' latest finish + 0.5 ms, up
+// at once, down slowly (a step back is a stutter), so the pictures stay evenly spaced whatever one frame took.
+static _Atomic uint64_t fg_shown;  // ([fg] stats) pictures presented
+static _Atomic uint64_t fg_delay_ns;
+static uint64_t fg_due(const PJob *j) {
+    static double done[32], delay;
+    static int nd;
+    static uint64_t base;
+    if (j->base != base) {  // (a pair's first picture)
+        base = j->base;
+        VkSemaphoreWaitInfo wi = {.sType = VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO, .semaphoreCount = 1, .pSemaphores = &g_vk.timeline,
+                                  .pValues = &j->seq};
+        vkWaitSemaphores(g_vk.dev, &wi, 100000000ull);
+        done[nd++ % 32] = (double)((int64_t)plat_now_ns() - (int64_t)base);
+        double w = 0;
+        for (int i = 0; i < 32 && i < nd; i++) if (done[i] > w) w = done[i];
+        w = fmin(w + 0.5e6, 12e6);
+        delay = w > delay ? w : delay - fmin(delay - w, 0.02e6);
+        atomic_store(&fg_delay_ns, (uint64_t)delay);
+    }
+    return j->at + (uint64_t)delay;
+}
+#endif
+
 extern __thread const char *g_lock_role;  // (exec.c: ODYSSEY_LOG_LOCKS)
 static void *presenter_thread(void *arg) {
     (void)arg;
@@ -2099,6 +2134,9 @@ static void *presenter_thread(void *arg) {
         PJob j = pjobs[0];
         memmove(pjobs, pjobs + 1, (size_t)--npjobs * sizeof pjobs[0]);
         pthread_mutex_unlock(&pres_mx);
+#ifdef __PROSPERO__
+        if (j.seq) j.at = fg_due(&j);
+#endif
         plat_sleep_until_ns(j.at);
         uint64_t t0 = plat_now_ns();
         present_lock();
@@ -2106,6 +2144,9 @@ static void *presenter_thread(void *arg) {
         bool stale = j.order <= g_present_order, fast = !stale && present_fast(j.img), slow = false;
         if (fast) g_present_order = j.order;
         present_unlock();
+#ifdef __PROSPERO__
+        if (j.seq && fast) atomic_fetch_add(&fg_shown, 1);
+#endif
         if (!stale && !fast) {
             vk_render_lock();
             t1 = plat_now_ns();
@@ -2122,7 +2163,7 @@ static void *presenter_thread(void *arg) {
     }
     return NULL;
 }
-static void presenter_queue(TexBackend *img, uint64_t at, uint64_t order, const char *what) {
+static void presenter_queue_after(TexBackend *img, uint64_t at, uint64_t order, const char *what, uint64_t seq, uint64_t base) {
     static bool started;
     if (!started) {
         started = true;
@@ -2130,10 +2171,11 @@ static void presenter_queue(TexBackend *img, uint64_t at, uint64_t order, const 
         if (pthread_create(&th, NULL, presenter_thread, NULL) == 0) pthread_detach(th);
     }
     pthread_mutex_lock(&pres_mx);
-    if (npjobs < 8) pjobs[npjobs++] = (PJob){.img = img, .at = at, .order = order, .what = what};
+    if (npjobs < 8) pjobs[npjobs++] = (PJob){.img = img, .at = at, .order = order, .what = what, .seq = seq, .base = base};
     pthread_cond_signal(&pres_cv);
     pthread_mutex_unlock(&pres_mx);
 }
+static void presenter_queue(TexBackend *img, uint64_t at, uint64_t order, const char *what) { presenter_queue_after(img, at, order, what, 0, 0); }
 
 // The interpolation thread (runtime/nvn/interp.c): a frame's matching, its replay and the presents of its images run
 // here. The game hands a frame over as soon as it is complete - its present call, before the wait for the vsync that
@@ -2603,6 +2645,59 @@ static void rate_control(uint64_t now) {
     atomic_store(&rate_limit_hz, to < set ? to : 0);
 }
 
+#ifdef __PROSPERO__
+// ---- frame generation (fsr3_ps5.cpp): a generated frame between each two of the game's, 120 FPS shown from its 60
+static bool fg_image(TexBackend *w) {  // an RGBA8 image of the window's size, for the GPU's compute to write
+    VkExtent2D e = g_vk.sc_extent;
+    if (!e.width || !e.height) return false;
+    if (w->image && w->width == e.width && w->height == e.height) return true;
+    if (w->image) { vk_views_forget(w); vk_defer_image(w->image, w->mem); }
+    VkImageCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .imageType = VK_IMAGE_TYPE_2D, .format = VK_FORMAT_R8G8B8A8_UNORM,
+                            .extent = {e.width, e.height, 1}, .mipLevels = 1, .arrayLayers = 1, .samples = VK_SAMPLE_COUNT_1_BIT,
+                            .tiling = VK_IMAGE_TILING_OPTIMAL,
+                            .usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
+                                     VK_IMAGE_USAGE_TRANSFER_SRC_BIT};
+    VmaAllocationCreateInfo ai = {.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE};
+    *w = (TexBackend){.format = ci.format, .base_type = VK_IMAGE_VIEW_TYPE_2D, .width = e.width, .height = e.height, .depth = 1, .layers = 1,
+                      .levels = 1, .samples = 1, .aspect = VK_IMAGE_ASPECT_COLOR_BIT, .sx = 1, .sy = 1, .gpu_owned = true, .uploaded = true};
+    VK_CHECK(vmaCreateImage(g_vk.vma, &ci, &ai, &w->image, &w->mem, NULL));
+    vk_image_init_layout(vk_cmd(), w->image, VK_IMAGE_ASPECT_COLOR_BIT);
+    return true;
+}
+// (render lock) the frame between the last one and the one just composed into w (placement v, parameters pv), as a window
+// image; NULL: none this time
+static TexBackend *fg_make(TexBackend *w, const float v[4], const float pv[8]) {
+    extern bool vk_present_into(VkCommandBuffer cb, TexBackend *dst, TexBackend *src, const float v[4], const float pv[8]);
+    static TexBackend hudless, out, mids[4];
+    static int mi;
+    TexBackend *mid = &mids[mi = (mi + 1) % 4];
+    if (!fg_image(&hudless) || !fg_image(&out) || !winimg_make(mid)) return NULL;
+    g_present_out = 0;
+    if (!vk_present_into(vk_cmd(), &hudless, NULL, v, pv)) return NULL;
+    FgPictures p = {.color = w->image, .hudless = hudless.image, .output = out.image, .color_format = w->format, .format = out.format,
+                    .w = w->width, .h = w->height};
+    if (!vk_fg_generate(vk_cmd(), &p, total_frames)) return NULL;
+    const float all[4] = {0, 0, (float)w->width, (float)w->height};
+    static const float plain[8] = {0, 0, 0, 0, 0, 0, 1, 1};
+    g_present_out = 2;
+    bool ok = vk_present_into(vk_cmd(), mid, &out, all, plain);
+    g_present_out = 0;
+    return ok ? mid : NULL;
+}
+static void fg_log(bool made) {  // what reached the screen, every 5 s
+    static uint64_t t0, n, gen, shown0;
+    uint64_t now = plat_now_ns();
+    if (!t0 || now - t0 > 10000000000ull) t0 = now, n = gen = 0, shown0 = atomic_load(&fg_shown);
+    n++, gen += made;
+    if (now - t0 < 5000000000ull) return;
+    double s = (now - t0) / 1e9, mx, ms = vk_fg_gpu_ms(&mx);
+    uint64_t shown = atomic_load(&fg_shown);
+    LOG("[fg] %.1f s: %.1f FPS rendered (%.0f%% with frame generation), %.1f FPS presented; GPU %.2f ms a generated frame (max %.2f); "
+        "delay %.1f ms\n", s, n / s, 100.0 * gen / n, (shown - shown0) / s, ms, mx, atomic_load(&fg_delay_ns) / 1e6);
+    t0 = now, n = gen = 0, shown0 = shown;
+}
+#endif
+
 static void backend_present_locked(NvnTexture *t, bool handed);
 void backend_present(NvnTexture *t) {
     plat_heap_check("present");
@@ -2674,13 +2769,40 @@ static void backend_present_locked(NvnTexture *t, bool handed) {
         if (async_present) LOG("[vk] presents on their own thread (ODYSSEY_ASYNC_PRESENT=0: on the render thread)\n");
     }
     extern bool g_debug_frame;
-    if (async_present && !handed && !fd.game_w && !fd.skip && fd.placed && menu_overlay_lockfree() && !g_debug_frame) {
+    bool fg_on = false;
+#ifdef __PROSPERO__
+    {   // (frame generation: the display has to show twice the game's 60)
+        extern volatile bool g_fg_clock;
+        static bool was;
+        fg_on = vk_fg_wanted() && display_hz() >= 100;
+        g_fg_clock = fg_on;
+        if (fg_on != was) {  // (the present mode changes: the swapchain is remade by this frame's direct present)
+            was = fg_on, g_need_recreate = true;
+            LOG("[fg] frame generation %s (display %.2f Hz)\n", fg_on ? "on" : "off", display_hz());
+        }
+    }
+#endif
+    if ((async_present || (fg_on && !g_need_recreate)) && !handed && !fd.game_w && !fd.skip && fd.placed && menu_overlay_lockfree() &&
+        !g_debug_frame) {
         static TexBackend aw[4];  // (four: the presenter may still be copying an earlier one)
         static int ai;
         TexBackend *w = &aw[ai = (ai + 1) % 4];
         if (compose(w, b, v, pv)) {
-            renderer_submit();
-            presenter_queue(w, plat_now_ns(), 2 * (total_frames + 1), "game image (async)");
+            uint64_t order = 2 * (total_frames + 1);
+#ifdef __PROSPERO__
+            if (fg_on) {  // (the game's picture half a frame later also without a generated one: the spacing stays)
+                TexBackend *mid = fg_make(w, v, pv);
+                uint64_t seq = vk_pending_seq();
+                renderer_submit();
+                if (mid) presenter_queue_after(mid, present_ns, order - 1, "generated", seq, present_ns);
+                presenter_queue_after(w, present_ns + (uint64_t)(game_period / 2), order, "game image (generation)", seq, present_ns);
+                fg_log(mid != NULL);
+            } else
+#endif
+            {
+                renderer_submit();
+                presenter_queue(w, plat_now_ns(), order, "game image (async)");
+            }
             async_done = true;
         }
     }

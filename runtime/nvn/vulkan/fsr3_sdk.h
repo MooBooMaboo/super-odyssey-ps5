@@ -34,12 +34,28 @@ void vk_fg_set_hdr_metadata(VkSwapchainKHR sc, const VkHdrMetadataEXT *meta);
 VkResult vk_fg_present(VkQueue q, const VkPresentInfoKHR *pi);  // (queue lock held)
 void vk_fg_prepare(VkCommandBuffer cb, const FgFrame *f);
 void vk_fg_wait(void);  // its presents done (before vkDeviceWaitIdle)
-#else  // (AMD's runtimes are Windows DLLs: elsewhere FSR 3.1 / 4 and frame generation are never available)
+#else  // (AMD's runtimes are Windows DLLs: elsewhere FSR 4 is never available, frame generation only on the PS5)
+#ifdef __PROSPERO__  // (FSR 3.1 built from AMD's source: fsr3_ps5.cpp)
+typedef struct {  // a frame's finished pictures, all w x h
+    VkImage color, hudless, output;  // with the HUD, without it, the generated frame
+    VkFormat color_format, format;   // color's; hudless's and output's
+    uint32_t w, h;
+} FgPictures;
+bool vk_fg_wanted(void);  // the setting on and its conditions met (an upscaler, 60 FPS, SDR)
+void vk_fg_prepare(VkCommandBuffer cb, const FgFrame *f);
+bool vk_fg_generate(VkCommandBuffer cb, const FgPictures *p, uint64_t frame);
+double vk_fg_gpu_ms(double *max);
+bool vk_fsr3_available(void);
+void vk_fsr3_release(void);
+bool vk_fsr3_dispatch(VkCommandBuffer cb, const Fsr3Frame *frame);
+#else
 static inline bool vk_fsr3_available(void) { return false; }
-static inline bool vk_fsr4_available(void) { return false; }
 static inline void vk_fsr3_release(void) {}
 static inline bool vk_fsr3_dispatch(VkCommandBuffer cb, const Fsr3Frame *f) { (void)cb, (void)f; return false; }
-static inline bool vk_fg_active(void) { return false; }
+static inline bool vk_fg_wanted(void) { return false; }
 static inline void vk_fg_prepare(VkCommandBuffer cb, const FgFrame *f) { (void)cb, (void)f; }
+#endif
+static inline bool vk_fsr4_available(void) { return false; }
+static inline bool vk_fg_active(void) { return false; }  // (no swapchain of AMD's)
 static inline void vk_fg_wait(void) {}
 #endif

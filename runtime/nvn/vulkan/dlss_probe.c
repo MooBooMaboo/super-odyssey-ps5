@@ -832,7 +832,7 @@ static VkImageView evaluate(VkCommandBuffer cb, const TexBackend *color, VkImage
     atomic_store_explicit(&dlss.live_ow, ow, memory_order_relaxed);
     atomic_store_explicit(&dlss.live_oh, oh, memory_order_relaxed);
     atomic_store_explicit(&dlss.live_ns, now, memory_order_relaxed);
-    if (vk_fg_active()) {  // (FSR frame generation: this frame's depth and motion vectors, as the upscaler had them)
+    if (vk_fg_active() || vk_fg_wanted()) {  // (FSR frame generation: this frame's depth and motion vectors, as the upscaler had them)
         const float *proj = dlss.scene.projection;
         float near_z = fabsf(proj[11] / (proj[10] - 1)), far_z = fabsf(proj[11] / (proj[10] + 1));
         if (!isfinite(near_z) || near_z < 0.001f) near_z = 10;

@@ -1079,8 +1079,10 @@ extern "C" void vk_temporal_render_size(double vw, double vh, double scale, doub
 extern "C" bool vk_temporal_active_info(uint32_t *in_w, uint32_t *in_h, uint32_t *out_w, uint32_t *out_h);
 extern "C" bool vk_fsr2_available(void);    // runtime/nvn/vulkan/fsr2.c
 #endif
+#if defined(_WIN32) || defined(__PROSPERO__)
+extern "C" bool vk_fsr3_available(void);    // runtime/nvn/vulkan/fsr3_sdk.c, fsr3_ps5.cpp
+#endif
 #ifdef _WIN32
-extern "C" bool vk_fsr3_available(void);
 extern "C" bool vk_fsr4_available(void);
 extern "C" bool vk_xess_available(void);
 extern "C" bool vk_dlss_available(void);   // runtime/nvn/vulkan/dlss_probe.c
@@ -1804,41 +1806,75 @@ static void tab_graphics(void) {
     }
 #elif !defined(__APPLE__)
     // Linux / Steam Deck: AMD FSR 2, run by our own code (runtime/nvn/vulkan/fsr2.c) - the vendors' other runtimes are
-    // Windows DLLs. It shares FSR 3.1's mode and sharpness settings.
+    // Windows DLLs. It shares FSR 3.1's mode and sharpness settings. The PS5 has FSR 3.1 too (fsr3_ps5.cpp).
     opt_section("Upscaling");
-    {   // Off, AMD FSR 1 (spatial: settings upscaler), AMD FSR 2 (temporal)
+    {   // Off, AMD FSR 1 (spatial: settings upscaler), AMD FSR 2 (temporal), on the PS5 AMD FSR 3.1 (temporal)
+#ifdef __PROSPERO__
+        static const char *methods[] = {"Off", "AMD FSR 1", "AMD FSR 2", "AMD FSR 3.1"};
+        bool avail[] = {true, true, vk_fsr2_available(), vk_fsr3_available()};
+#else
         static const char *methods[] = {"Off", "AMD FSR 1", "AMD FSR 2"};
         bool avail[] = {true, true, vk_fsr2_available()};
+#endif
         int m = !g_settings.temporal_off && g_settings.temporal_backend == TEMPORAL_FSR2 ? 2 : g_settings.upscaler == UPSCALE_FSR1 ? 1 : 0;
+#ifdef __PROSPERO__
+        if (!g_settings.temporal_off && g_settings.temporal_backend == TEMPORAL_FSR3) m = 3;
+#endif
         opt_next_dropdown();
-        if (opt_choice_avail("Upscale method", &m, methods, 3, 0,
+        if (opt_choice_avail("Upscale method", &m, methods, (int)(sizeof avail / sizeof *avail), 0,
                              "How the picture is upscaled to the window. Off: the game renders plainly at the internal "
                              "resolution and is scaled with plain bilinear filtering. AMD FSR 1: edge-aware upscaling and "
-                             "sharpening of each frame - set Internal resolution below your screen's (75% for example). AMD FSR 2: "
-                             "temporal upscaling and anti-aliasing - the game renders fewer pixels and FSR 2 rebuilds the picture "
+                             "sharpening of each frame - set Internal resolution below your screen's (75% for example). AMD FSR 2 / 3.1: "
+                             "temporal upscaling and anti-aliasing - the game renders fewer pixels and FSR rebuilds the picture "
                              "at the display resolution from several frames, sharper than a plain upscale. Changes during play.",
                              avail)) {
-            g_settings.temporal_off = m != 2;
+#ifdef __PROSPERO__
+            // (1440p is this console's default and a fixed size: an upscaler's mode only counts at 100%. Back to it
+            // without one - 100% alone is native 4K)
+            if (m >= 2 && g_settings.res_mode == RES_1440) g_settings.res_mode = RES_DISPLAY;
+            if (m < 2 && !g_settings.temporal_off && g_settings.res_mode == RES_DISPLAY) g_settings.res_mode = RES_1440;
+#endif
+            g_settings.temporal_off = m < 2;
             g_settings.upscaler = m == 1 ? UPSCALE_FSR1 : UPSCALE_BILINEAR;
-            if (m == 2) {
-                g_settings.temporal_backend = TEMPORAL_FSR2;
+            if (m >= 2) {
+                g_settings.temporal_backend = m == 3 ? TEMPORAL_FSR3 : TEMPORAL_FSR2;
                 if (g_settings.fsr3_mode == DLSS_OFF) g_settings.fsr3_mode = DLSS_QUALITY;
                 if (g_settings.res_mode == RES_Q75 || g_settings.res_mode == RES_Q50 || g_settings.res_mode == RES_Q25)
                     g_settings.res_mode = RES_DISPLAY;
             }
         }
     }
-    if (!g_settings.temporal_off && g_settings.temporal_backend == TEMPORAL_FSR2) {
+    bool fsr3 = false, fsr3_ready = false;
+#ifdef __PROSPERO__
+    fsr3 = g_settings.temporal_backend == TEMPORAL_FSR3, fsr3_ready = vk_fsr3_available();
+#endif
+    if (!g_settings.temporal_off && (fsr3 || g_settings.temporal_backend == TEMPORAL_FSR2)) {
         static const char *modes[] = {"Off", "Native AA", "Quality", "Balanced", "Performance"};
         opt_next_dropdown();
-        opt_choice("FSR 2 mode", &g_settings.fsr3_mode, modes, DLSS_MODE_COUNT, DLSS_QUALITY,
+        opt_choice(fsr3 ? "FSR 3.1 mode" : "FSR 2 mode", &g_settings.fsr3_mode, modes, DLSS_MODE_COUNT, DLSS_QUALITY,
                    "Native AA (100%), Quality (66.7% / 1.5x), Balanced (58.8% / 1.7x) and Performance (50% / 2x) per "
                    "axis. Changes during play.");
         temporal_fixed_res_note();
-        temporal_live_status_row(vk_fsr2_available() ? "FSR 2" : "Regular rendering");
+        temporal_live_status_row(fsr3 ? (fsr3_ready ? "FSR 3.1" : "Regular rendering") :
+                                 vk_fsr2_available() ? "FSR 2" : "Regular rendering");
         float strength = (float)g_settings.fsr3_sharpness;
         if (opt_slider("FSR sharpness", &strength, 0, 100, 10, 20, "%g%%", "Reconstruction sharpening (RCAS). 0% bypasses it."))
             g_settings.fsr3_sharpness = (int)strength;
+#ifdef __PROSPERO__
+        bool gen = g_settings.frame_gen == FG_FSR;  // (nvn/vulkan/fsr3_ps5.cpp, device.c fg_make)
+        if (opt_toggle("Frame generation (AMD FSR)", &gen, false,
+                       "A generated frame between each two the game draws: 120 FPS shown from the game's 60 - smoother motion, a "
+                       "little more input delay. Sets Frame rate to 60 FPS; needs a 120 Hz TV with 120 Hz output on in the console's "
+                       "settings. The HUD and fast motion can shimmer slightly. Changes during play.")) {
+            g_settings.frame_gen = gen ? FG_FSR : FG_OFF;
+            if (gen) g_settings.frame_rate = FPS_60;  // (the only one it runs at)
+        }
+        if (gen && (g_desktop_rate < 100 || settings_game_hz() != 60)) {
+            opt_disable_next();
+            opt_action("Frame generation status", g_desktop_rate < 100 ? "Off: no 120 Hz output" : "Off: set Frame rate to 60 FPS",
+                       "Frame generation waits for a 120 Hz display and the game's own 60 FPS.");
+        }
+#endif
     } else if (g_settings.upscaler == UPSCALE_FSR1) {
         float amount = (float)g_settings.fsr1_sharpness;
         if (opt_slider("Sharpness", &amount, 0, 100, 10, 90, "%g%%", "FSR 1 RCAS sharpening. 0% bypasses the pass."))

@@ -13859,6 +13859,7 @@ static VkImageView hud_composite(VkCommandBuffer cb, TexBackend *b, VkImageView 
 }
 
 static void present_view(VkCommandBuffer cb, VkImageView src, float vx, float vy, float vw, float vh, const float pv[8]);
+static VkImageView g_present_hudless;  // (frame generation: the picture before its HUD layer)
 // (the menu's live picture: the picture this frame was presented from, after its post-processing and HUD layer)
 static VkImageView g_present_last;
 static float g_present_last_pv[8];
@@ -13867,6 +13868,7 @@ bool g_present_hidden;  // (device.c: the settings menu covers the window - only
 void vk_present_draw(VkCommandBuffer cb, TexBackend *b, float vx, float vy, float vw, float vh, const float pv[8]) {
     if (!b || !b->image || (b->aspect & ~VK_IMAGE_ASPECT_COLOR_BIT)) return;
     VkImageView src = post_process(cb, b, pv[6] > 0 ? vw / pv[6] : vw, pv[7] > 0 ? vh / pv[7] : vh);
+    g_present_hudless = src;
     src = hud_composite(cb, b, src, pv[6] > 0 ? vw / pv[6] : vw, pv[7] > 0 ? vh / pv[7] : vh, pv[6] > 0 ? pv[6] : 1,
                         pv[7] > 0 ? pv[7] : 1);
     g_present_last = src;
@@ -13915,8 +13917,9 @@ static void present_colour(float out[16]) {
     memcpy(out, k, sizeof k);
 }
 
+static VkFormat present_fmt;  // (vk_present_into: its image's format; 0: the window's)
 static void present_view(VkCommandBuffer cb, VkImageView src, float vx, float vy, float vw, float vh, const float pv[8]) {
-    VkPipeline p = present_pipeline(g_vk.sc_format);
+    VkPipeline p = present_pipeline(present_fmt ? present_fmt : g_vk.sc_format);
     VkDescriptorSet ds = vk_alloc_set(present_set_layout);
     VkDescriptorImageInfo ii = {vk_default_sampler(true), src, VK_IMAGE_LAYOUT_GENERAL};
     VkWriteDescriptorSet w = {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = ds, .dstBinding = 0, .descriptorCount = 1,
@@ -13934,6 +13937,30 @@ static void present_view(VkCommandBuffer cb, VkImageView src, float vx, float vy
     VkViewport full = {0, 0, (float)g_vk.sc_extent.width, (float)g_vk.sc_extent.height, 0, 1};
     vkCmdSetViewport(cb, 0, 1, &full);
 }
+
+#ifdef __PROSPERO__
+// Frame generation (device.c fg_make), outside any rendering: src - or, NULL, the picture vk_present_draw last drew, without
+// its HUD layer - into an image of ours, placed as a present places it
+bool vk_present_into(VkCommandBuffer cb, TexBackend *dst, TexBackend *src, const float v[4], const float pv[8]) {
+    VkImageView s = src ? raw_view(src) : g_present_hudless;
+    if (!s) return false;
+    (void)present_pipeline(dst->format);
+    vk_full_barrier(cb);
+    static const float black4[4] = {0, 0, 0, 1};
+    dq_sync();
+    vk_begin_color_pass(cb, dst->format, post_view(dst), VK_IMAGE_LAYOUT_GENERAL, (VkExtent2D){dst->width, dst->height},
+                        VK_ATTACHMENT_LOAD_OP_CLEAR, black4);
+    VkRect2D sc = {{0, 0}, {dst->width, dst->height}};
+    vkCmdSetScissor(cb, 0, 1, &sc);
+    present_fmt = dst->format;
+    present_view(cb, s, v[0], v[1], v[2], v[3], pv);
+    present_fmt = VK_FORMAT_UNDEFINED;
+    dq_sync();
+    vk_end_color_pass(cb);
+    vk_full_barrier(cb);
+    return true;
+}
+#endif
 
 // Screenshot of a game texture (presented crop applied to build/frame_* shots), via the present shader into RGBA8.
 void renderer_save_texture_tex(TexBackend *b, const char *path) {

@@ -26,6 +26,10 @@ Dear ImGui | https://github.com/ocornut/imgui (vendored in third_party/imgui) | 
 Vulkan Memory Allocator | https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator | MIT | VMA.txt
 stb_image, stb_image_write | https://github.com/nothings/stb | MIT or public domain | STB-IMAGE.txt, STB-IMAGE-WRITE.txt
 SMAA | https://github.com/iryoku/smaa | MIT | SMAA.txt
+AMD FidelityFX SDK 1.1.4 (FSR 3.1 upscaler, frame interpolation, optical flow; vendored in third_party/FidelityFX)
+  | https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK | MIT | FIDELITYFX.txt
+AMD FSR 2 (its shaders, in the title's fsr2 folder) | https://github.com/GPUOpen-Effects/FidelityFX-FSR2 | MIT | FSR2.txt
+AMD FSR 1 | https://github.com/GPUOpen-Effects/FidelityFX-FSR | MIT | FSR1.txt
 Roboto (font asset, beside the eboot) | https://github.com/googlefonts/roboto | Apache-2.0 | ROBOTO.txt
 
 The PS5 title as a whole, which combines the MIT runtime with GPL-3.0-or-later PS5 code, is distributed under

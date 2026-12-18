@@ -4,8 +4,8 @@
 
 A native PlayStation 5 port of **[Super Odyssey PC Recomp](https://github.com/Simon3Sarkis/super-odyssey-pc-recomp)**,
 the static recompilation of Super Mario Odyssey (1.4.1). It runs as the homebrew title **PPSA90310** on a jailbroken
-PS5, with the game's code compiled to native x86-64, RADV Vulkan graphics, 4K output (1440p render by default),
-DualSense controls and the recomp's own settings menu.
+PS5, with the game's code compiled to native x86-64, RADV Vulkan graphics, **4K upscaled from 1440p with AMD FSR 3.1 at a
+locked 60 fps, or 120 fps with AMD FSR frame generation**, DualSense controls and the recomp's own settings menu.
 
 > [!IMPORTANT]
 > **No game, no keys, no Nintendo code are included here, or in any release.** You need your own copy of Super
@@ -18,7 +18,10 @@ DualSense controls and the recomp's own settings menu.
 
 ## How it runs on PS5
 
-- **60 fps**, steady in the areas tested (Cap, Cascade and Tower). The picture is rendered at 1440p and output in 4K.
+- **4K from 1440p at a locked 60 fps**, with AMD FSR 3.1 rebuilding the 4K picture from a 1440p render. Measured on a
+  real PS5 in the areas tested (Cap, Cascade, Sand and Tower); the first visit to a place can still stutter shortly.
+- **120 fps with frame generation** (AMD FSR): the game renders 60 and a generated frame goes between each two. Measured
+  on the console: 119.7 fps shown during play. Pause menus and 2D screens stay at 60.
 - **Native, not emulated:** the game's code runs as x86-64 code on the PS5's own CPU, and its graphics through Vulkan
   (RADV) on the PS5's GPU.
 - **DualSense:** buttons, sticks and motion controls, with PlayStation button icons in the game.
@@ -26,12 +29,27 @@ DualSense controls and the recomp's own settings menu.
   minutes, with a progress bar on the screen. The result is saved for later starts.
 - The recomp's settings menu works on the console: click the touchpad.
 
+### Turning on FSR 3.1 and 120 fps
+
+Both are off at first. Open the settings menu (touchpad click) and, under the upscaling settings:
+
+1. **Upscale method:** AMD FSR 3.1. **FSR 3.1 mode:** Quality renders at 1440p for a 4K picture.
+2. **Frame generation (AMD FSR):** on. It sets Frame rate to 60, the only one it works with: leave it there. It needs a
+   120 Hz TV with 120 Hz output on in the PS5's settings, adds a little input delay, and can shimmer slightly on the HUD
+   and in fast motion.
+
+Leave Frame rate at 60 without frame generation too: above that, game version 1.4.1 only repeats the same 60 updates a
+second, so motion does not get smoother.
+
 ## Status
 
 | | |
 |---|---|
 | Boots and runs | ✅ |
-| Gameplay at 60 fps (Cap, Cascade, Tower tested) | ✅ |
+| Gameplay at 60 fps (Cap, Cascade, Sand, Tower tested) | ✅ |
+| AMD FSR 3.1, 1440p to 4K at 60 fps | ✅ |
+| AMD FSR frame generation, 120 fps | ✅ new in 0.3.0, tested in the Sand Kingdom |
+| AMD FSR 2, FSR 3.1 Native AA, native 4K | ⚠️ in the menu, not tested for a steady 60 fps |
 | Game videos (door loads, help videos, world map) | ✅ |
 | Settings menu | ✅ touchpad click, or Create + Options |
 | First visit to a place | ⚠️ short stutter while its shaders compile; cached for later |
@@ -117,6 +135,13 @@ This port exists because of the people below. Please star and support the origin
   developers for RADV itself.
 - The PS5 homebrew scene whose tools a player needs (not bundled): kstuff, etaHEN, ShadowMountPlus and elfldr, and
   everyone behind the PS5 jailbreak.
+
+**AMD FSR 3.1 and frame generation**
+- **[AMD FidelityFX SDK](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK)** 1.1.4 (MIT) - the upscaler, frame
+  interpolation and optical flow, and [FSR 2](https://github.com/GPUOpen-Effects/FidelityFX-FSR2) (MIT).
+- **[Savage Wind Recomp](https://github.com/Revivedx/SavageWindRecomp)** and its PS5 port - the SDK built from source for
+  Vulkan (`third_party/FidelityFX`) and the code that drives it without AMD's Windows-only parts, which
+  `runtime/nvn/vulkan/fsr3_ps5.cpp` is based on.
 
 **Libraries in the PS5 title:** [LLVM and Clang](https://llvm.org) (the on-console compiler),
 [Capstone](https://www.capstone-engine.org), [FFmpeg](https://ffmpeg.org) (LGPL-3.0), [shaderc](https://github.com/google/shaderc)
